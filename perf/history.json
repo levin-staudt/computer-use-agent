@@ -401,5 +401,34 @@
     "completionMs": 4.3391385000008995,
     "p95Ms": 355.55584600000293,
     "interruptMs": 0.04778949999854376
+  },
+  {
+    "commit": "9a033a31a749d52d2102415b20e5af65acedb482",
+    "started": "2026-12-19T14:32:33.577Z",
+    "conditions": {
+      "protocol": "form-natural-v2",
+      "suite": "offline",
+      "iterations": 100,
+      "scenarios": 14,
+      "scenarioHash": "a42b7566d0319980e626c59a9baea4a1d4a665f12243ef331e07f3d3ab0145ce",
+      "environment": {
+        "platform": "linux",
+        "arch": "x64",
+        "release": "7.0.0-44-generic",
+        "cpu": "AMD EPYC",
+        "cores": 4,
+        "ramBytes": 8321462272,
+        "node": "24.22.1"
+      }
+    },
+    "passed": 1400,
+    "successful": 1000,
+    "firstAttempt": 0.4,
+    "recovery": 1,
+    "calls": 5.3,
+    "firstMs": 1.0947340000002441,
+    "completionMs": 4.370424999998249,
+    "p95Ms": 355.5338499999998,
+    "interruptMs": 0.048219499996775994
   }
 ]

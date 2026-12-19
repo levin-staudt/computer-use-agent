@@ -61,6 +61,7 @@ Balken zeigen den Median bis zum Abschluss ab null. Kürzer ist schneller. Alle 
 | `8c85c639` | 2026-12-19 13:13:29 | 0.912 | 3.914 | `██████████████` | 355.241 | 0.046 |
 | `7b164b4f` | 2026-12-19 13:32:52 | 0.865 | 3.586 | `█████████████` | 355.093 | 0.035 |
 | `b131eeac` | 2026-12-19 14:18:42 | 1.097 | 4.339 | `████████████████` | 355.556 | 0.048 |
+| `9a033a31` | 2026-12-19 14:32:33 | 1.095 | 4.370 | `████████████████` | 355.534 | 0.048 |
 
 | Commit | Prüfungen | Gelöste Aufgaben | Erster Versuch | Wiederherstellung | Modellaufrufe je Aufgabe |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -72,3 +73,4 @@ Balken zeigen den Median bis zum Abschluss ab null. Kürzer ist schneller. Alle 
 | `8c85c639` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
 | `7b164b4f` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
 | `b131eeac` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
+| `9a033a31` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
