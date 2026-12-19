@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import type { RunMode } from '../shared'
 import type { Tool } from './types'
 
 const observation = [
@@ -9,7 +8,6 @@ const observation = [
   'desktop_wait_for_change',
   'desktop_screenshot',
 ]
-const guide = new Set([...observation, 'desktop_point'])
 const drive = new Set([
   ...observation,
   'desktop_open',
@@ -22,9 +20,8 @@ const drive = new Set([
   'desktop_press',
 ])
 
-export function permitted(tools: Tool[], mode: RunMode) {
-  const allowed = mode === 'guide' ? guide : drive
-  return tools.filter((tool) => allowed.has(tool.name))
+export function permitted(tools: Tool[]) {
+  return tools.filter((tool) => drive.has(tool.name))
 }
 
 type Position = { x: number; y: number }

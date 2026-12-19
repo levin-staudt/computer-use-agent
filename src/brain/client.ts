@@ -1,3 +1,4 @@
+import { Unverified } from '../core/observation'
 import { costSchema, type Cost } from '../core/cost'
 import { fork } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -8,8 +9,8 @@ import { permitted } from '../core/session'
 import type { AgentOptions, Tool } from '../core/types'
 import { channel, command, limit, path, step } from './protocol'
 
-export function capabilities(tools: Tool[], guide: boolean, vision: boolean, review: boolean) {
-  const allowed = permitted(tools, guide ? 'guide' : 'drive').filter(({ name }) => {
+export function capabilities(tools: Tool[], vision: boolean, review: boolean) {
+  const allowed = permitted(tools).filter(({ name }) => {
     if (name === 'desktop_screenshot') return vision
     if (name.startsWith('desktop_visual_')) return vision && review
     return true
@@ -30,7 +31,6 @@ type Task = Pick<
   | 'initialWindow'
   | 'takeFrame'
   | 'history'
-  | 'guide'
 > & { gateway?: string; vision: boolean; cost?: (cost: Cost) => void }
 
 // One isolated planner per model-backed task. Local commands and idle UI
@@ -38,7 +38,7 @@ type Task = Pick<
 export function plan(task: Task): Promise<string> {
   const { signal, key, gateway = '', vision, takeFrame, tools, emit, cost, ...goal } = task
   signal.throwIfAborted()
-  const registry = capabilities(tools, !!goal.guide, vision, !!gateway)
+  const registry = capabilities(tools, vision, !!gateway)
   const session = randomUUID()
   const token = randomBytes(32).toString('hex')
   const wire = channel(session)
@@ -123,7 +123,10 @@ export function plan(task: Task): Promise<string> {
           }
           if (active) throw failure()
           if (type === 'task.done') return finish(undefined, z.string().parse(data.message))
-          if (type === 'task.error') return finish(Error(z.string().parse(data.message)))
+          if (type === 'task.error') {
+            const message = z.string().parse(data.message)
+            return finish(data.unverified === true ? new Unverified(message) : Error(message))
+          }
           if (type !== 'computer.input') throw failure()
           const { request, name, args } = command.parse(data)
           const tool = registry.get(name)

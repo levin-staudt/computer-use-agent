@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { beginComputer, beginDesktop, desktopStatus, desktopTools, type Marker } from '../src/core/desktop'
+import { beginComputer, beginDesktop, desktopStatus, desktopTools } from '../src/core/desktop'
 import { eligibleAction } from '../src/core/decisions'
 import type { Args } from '../src/core/types'
 
@@ -35,9 +35,8 @@ const fixture = {
   },
 }
 
-function fake(app = w.app_name, guide = true) {
+function fake(app = w.app_name) {
   const calls: { argv: string[]; input?: string }[] = []
-  const markers: Marker[] = []
   const data = {
     windows: [{ ...w, app_name: app }],
     snapshot: { ...fixture, app } as Args,
@@ -45,35 +44,27 @@ function fake(app = w.app_name, guide = true) {
     visible: true,
     onGet: () => {},
   }
-  const tools = desktopTools(
-    app,
-    async (argv, stop, input) => {
-      stop.throwIfAborted()
-      calls.push({ argv, input })
-      switch (argv[0]) {
-        case 'snapshot':
-          return data.snapshot
-        case 'list-windows':
-          return data.windows
-        case 'screenshot':
-          return { format: 'png', data: 'iVBORw0KGgo=' }
-        case 'is':
-          return { applicable: true, property: 'visible', result: data.visible, ref: argv[1] }
-        case 'get':
-          data.onGet()
-          return { live: true, ref: argv[1], property: 'bounds', value: bounds, ...data.bounds }
-        default:
-          return {}
-      }
-    },
-    !guide
-      ? undefined
-      : (marker) => {
-          markers.push(marker)
-        },
-  )
+  const tools = desktopTools(app, async (argv, stop, input) => {
+    stop.throwIfAborted()
+    calls.push({ argv, input })
+    switch (argv[0]) {
+      case 'snapshot':
+        return data.snapshot
+      case 'list-windows':
+        return data.windows
+      case 'screenshot':
+        return { format: 'png', data: 'iVBORw0KGgo=' }
+      case 'is':
+        return { applicable: true, property: 'visible', result: data.visible, ref: argv[1] }
+      case 'get':
+        data.onGet()
+        return { live: true, ref: argv[1], property: 'bounds', value: bounds, ...data.bounds }
+      default:
+        return {}
+    }
+  })
   const tool = (name: string) => tools.find((t) => t.name === 'desktop_' + name)!
-  return { calls, markers, data, tool, observe: () => tool('snapshot').run({ includeText: true }, signal) }
+  return { calls, data, tool, observe: () => tool('snapshot').run({ includeText: true }, signal) }
 }
 
 test('invalid app names, interpreters and targeting flags cannot escape the configured app', async () => {
@@ -189,7 +180,6 @@ test('only explicit return from the confirmation UI can restore focus mid-task',
       if (command === 'screenshot') return { format: 'png', data: 'iVBORw0KGgo=' }
       throw new Error(command)
     },
-    undefined,
     () => approved,
   )
   const shot = tools.find((t) => t.name === 'desktop_screenshot')!
@@ -273,7 +263,6 @@ test('input hook sees fresh bounds, checks focus again, and cleans up on success
       return { session_id: 'run-1' }
     },
     undefined,
-    undefined,
     (rect) => {
       assert.deepEqual(rect, bounds)
       events.push('before')
@@ -341,32 +330,12 @@ test('desktop run confirms initial focus, isolates refs, disables tracing and cl
   await assert.rejects(snapshot.run({}, signal), /beendet/)
 })
 
-test('guide points to live visible bounds without clicking or sending a screenshot', async () => {
-  const { tool, markers, calls, observe } = fake()
-  const point = tool('point')
-  const label = 'Hier sichern'
-  assert.equal(
-    desktopTools('TextEdit').some((t) => t.name === 'desktop_point'),
-    false,
-  )
-  await assert.rejects(point.run({ ref, label }, signal), /Verweis/)
-  await observe()
-  await assert.rejects(point.run({ ref, label: 'test\u202edialog' }, signal))
-  await assert.rejects(point.run({ ref, label, x: 42 }, signal))
-  await assert.rejects(point.run({ ref: '@s123:e2', label }, signal), /Verweis/)
-  const result = await point.run({ ref, label }, signal)
-  assert.equal(result.observed, true)
-  assert.deepEqual(
-    calls.map((c) => c.argv[0]),
-    ['list-windows', 'snapshot', 'list-windows', 'is', 'get'],
-  )
-  assert.deepEqual(calls.at(-1)?.argv, ['get', ref, '--property', 'bounds'])
-  assert.deepEqual(markers, [{ ...bounds, label }])
+test('the removed marker tool is never offered', () => {
+  assert.ok(!desktopTools('TextEdit').some((t) => t.name === 'desktop_point'))
 })
 
-test('guide rejects stale, missing, out-of-window or implausible geometry', async () => {
-  const { tool, markers, data, observe } = fake()
-  await observe()
+test('click rejects stale, missing, out-of-window or implausible geometry', async () => {
+  const { tool, data, observe } = fake()
   for (const bad of [
     { live: false },
     { ref: '@s345:e5' },
@@ -375,10 +344,10 @@ test('guide rejects stale, missing, out-of-window or implausible geometry', asyn
     { value: { ...bounds, x: Infinity } },
     { value: { ...bounds, x: 1000 } },
   ]) {
+    await observe()
     data.bounds = bad
-    await assert.rejects(tool('point').run({ ref, label: 'Sichern' }, signal), /Bildschirmposition|außerhalb/)
+    await assert.rejects(tool('click').run({ ref }, signal), /Bildschirmposition|außerhalb/)
   }
-  assert.deepEqual(markers, [])
 })
 
 test('wait ignores ref churn, reports a real change, and respects cancellation', async () => {
@@ -579,7 +548,7 @@ test('visibility and geometry overlap only after focus validation, failure cance
 })
 
 test('wheel uses the chosen pane and both axes, never stale or moved controls', async () => {
-  const { calls, tool, observe, data } = fake(w.app_name, false)
+  const { calls, tool, observe, data } = fake(w.app_name)
   const wheel = () => tool('scroll').run({ ref, deltaX: -3, deltaY: 6 }, signal)
   await observe()
   await wheel()
@@ -601,7 +570,7 @@ test('wheel uses the chosen pane and both axes, never stale or moved controls', 
 })
 
 test('drag refuses stale destinations, duplicate endpoints and missing foreground', async () => {
-  const { tool, observe, data } = fake(w.app_name, false)
+  const { tool, observe, data } = fake(w.app_name)
   const drag = (to: string) => tool('drag').run({ from: ref, to }, signal)
   await observe()
   await assert.rejects(drag('@old:e2'))

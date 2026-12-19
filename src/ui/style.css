@@ -219,10 +219,6 @@ textarea:focus-visible::placeholder {
   width: 14px;
   height: 14px;
 }
-.modes [aria-pressed='true'] svg {
-  color: #5d50e5;
-  stroke-width: 2;
-}
 .controls .live {
   gap: 5px;
   margin-right: 1px;
@@ -464,6 +460,9 @@ input[type='checkbox'] {
 .success {
   color: #199464;
 }
+.uncertain {
+  color: #a4610b;
+}
 .alert {
   color: var(--danger);
 }
@@ -530,14 +529,8 @@ input[type='checkbox'] {
   color: var(--text);
 }
 @media (max-width: 395px) {
-  .modes svg {
-    display: none;
-  }
   .controls {
     gap: 1px;
-  }
-  .modes button {
-    padding: 0 6px;
   }
   .controls .live {
     font-size: 0;

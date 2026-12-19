@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { localize, localizeApproval } from '../src/i18n'
+import { explainFailure, localize, localizeApproval } from '../src/i18n'
 import { eligibleAction } from '../src/core/decisions'
 
 test('runtime translations preserve uninterpreted names, values and error codes', () => {
@@ -56,4 +56,16 @@ test('keyboard activation is explicit and requires user approval', () => {
   const request = 'chrome · button "Download" mit Enter aktivieren?'
   assert.equal(localizeApproval(request, 'en'), 'Activate chrome · button "Download" with Enter?')
   assert.equal(eligibleAction(request), false)
+})
+
+test('chat messages explain driver problems without hiding diagnostics from the log', () => {
+  const text = 'Desktop-Aktion fehlgeschlagen (UNKNOWN_ERROR).'
+  assert.match(explainFailure(text, 'de'), /Bitte prüfe/)
+  assert.match(explainFailure(text, 'en'), /Check the window/)
+  assert.match(localize(text, 'en'), /UNKNOWN_ERROR/)
+  assert.doesNotMatch(
+    explainFailure('Fenster wurde ersetzt. desktop_windows erneut aufrufen.', 'de'),
+    /desktop_windows/,
+  )
+  assert.equal(explainFailure('Missing document “Kosten”.', 'en'), 'Missing document “Kosten”.')
 })

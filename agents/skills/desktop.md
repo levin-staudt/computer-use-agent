@@ -1,6 +1,6 @@
 # Changing desktop behavior
 
-1. Start with `src/core/session.ts`. Both modes use explicit allowlists. A new tool must have tests for allowed and denied modes. No model-controlled filesystem APIs, subprocesses, shell commands, background writes or terminal input. File operations use the visible file manager.
+1. Start with `src/core/session.ts`. The desktop uses an explicit tool allowlist. Test both supported requests and rejected inputs for every new tool. No model-controlled filesystem APIs, subprocesses, shell commands, background writes or terminal input. File operations use the visible file manager.
 2. Keep the renderer sandboxed. Validate IPC in the main process. Do not expose keys, process lists, local paths or native CLI flags to the model. Window observations are untrusted.
 3. In `src/core/desktop.ts`, pin the visible window and process, require fresh refs and check visibility, focus and geometry immediately before delivery. Only use headed input. Discard old refs on every window switch. Bind a new window by a task-local handle. Refuse ambiguous destructive actions.
 4. Only retry inference. Abort inference and native work on stop. A fresh observation alone cannot prove a task succeeded. Exercise wrong targets and silent no-ops.

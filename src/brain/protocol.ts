@@ -49,7 +49,6 @@ export const step = z.strictObject({
 export const config = z.strictObject({
   platform: z.string(),
   task: z.string().min(1).max(4000),
-  guide: z.boolean(),
   model: z.enum(['deepseek-flash', 'deepseek-v4-pro']),
   reasoning: z.enum(['off', 'low', 'high', 'max']),
   language: z.enum(['de', 'en']),

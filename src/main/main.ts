@@ -11,7 +11,6 @@ import { checkInterface } from './smoke'
 import type { Language } from '../i18n'
 import type { Transcription } from './transcription'
 import { mouseMoved } from '../core/session'
-import { clearMarker, showMarker } from './overlay'
 import { observeWindow } from './frames'
 import { desktopStatus } from '../core/desktop'
 import { encryptedChats, forgetKey, getKey, importKey, saveKey } from './vault'
@@ -83,7 +82,6 @@ let transcribing = false
 let toggle = false
 let halt = false
 function stop() {
-  clearMarker()
   running?.abort()
 }
 function show() {
@@ -109,7 +107,6 @@ async function start(input: unknown): Promise<Result> {
   let model: Progress['engine']
   let cost = new Meter().total()
   try {
-    clearMarker()
     result = await engine.run(input, controller.signal, {
       key: () => getKey(),
       gateway: () => getKey(true),
@@ -120,7 +117,6 @@ async function start(input: unknown): Promise<Result> {
       cost(value) {
         cost = value
       },
-      point: showMarker,
       observe: observeWindow,
       beforeInput(bounds) {
         driving = true
@@ -131,8 +127,7 @@ async function start(input: unknown): Promise<Result> {
           driving = false
         }
       },
-      ready(mode) {
-        if (mode === 'guide') return
+      ready() {
         avoidance = trackAvoidance(win, screen)
         watch = setInterval(() => {
           const next = screen.getCursorScreenPoint()
@@ -231,11 +226,9 @@ function setupIpc() {
   ipcMain.on('audio-active', (_, active) => emergency.set('audio', active === true))
   ipcMain.on('audio', (_, samples) => stream?.push(samples))
   ipcMain.on('live-close', mute)
-  ipcMain.on('clear-marker', clearMarker)
   ipcMain.on('clear', () => {
     archive.clearActive()
     engine.clear()
-    clearMarker()
   })
   ipcMain.handle('key', async (_, value, gateway = false) => {
     if (
@@ -326,7 +319,6 @@ async function createWindow() {
   })
   win.on('hide', mute)
   win.on('closed', () => {
-    clearMarker()
     stop()
     mute()
   })

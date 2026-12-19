@@ -203,14 +203,13 @@ test('answer-only and explicit failures use the appropriate result path', async 
   await assert.rejects(runAgent(options), /Fenster fehlt/)
 })
 
-test('English replies and marker labels retain the verification protocol', async (t) => {
+test('English replies retain the verification protocol', async (t) => {
   const { options, bodies } = setup(t, ['ANSWER: Hello.', 'ERROR: No window.', 'Done.', 'Done.'])
   options.language = 'en'
-  options.guide = true
   assert.equal(await runAgent(options), 'Hello.')
   const prompt = JSON.parse(bodies[0]).messages[0].content
   assert.match(prompt, /English/)
-  assert.match(prompt, /desktop_point.*label.*English/)
+  assert.doesNotMatch(prompt, /desktop_point/)
   assert.doesNotMatch(prompt, /Antworte kurz auf Deutsch/)
   await assert.rejects(runAgent(options), /No window/)
   await assert.rejects(runAgent(options), /bestätigt/)
@@ -244,18 +243,14 @@ test('temporary provider failure retries inference without repeating a write', a
 })
 
 test('follow up sends only recent window frame, no stale screenshots or model calls', async (t) => {
-  const { options, bodies } = setup(t, [
-    [call('desktop_point', { ref: '@current:e1', label: 'The target' })],
-    'Gezeigt.',
-  ])
-  options.guide = true
+  const { options, bodies } = setup(t, [[call('desktop_snapshot')], 'Gezeigt.'])
   options.initialWindow = '@current:e1'
   options.history = [{ task: 'Find an element', result: 'Interrupted' }]
   const images = ['data:image/jpeg;base64,QUJD', 'data:image/jpeg;base64,REVG']
   options.takeFrame = () => images.shift()
-  options.tools = [tool('desktop_point', async () => ({ text: 'pointed', observed: true }))]
+  options.tools = [tool('desktop_snapshot', async () => ({ text: 'observed', observed: true }))]
   assert.equal(await runAgent(options), 'Gezeigt.')
-  assert.match(bodies[0], /ZEIGEN/)
+  assert.doesNotMatch(bodies[0], /ZEIGEN/)
   assert.match(bodies[0], /Interrupted/)
   assert.match(bodies[0], /QUJD/)
   assert.doesNotMatch(bodies[1], /QUJD/)
@@ -373,4 +368,65 @@ test('wheel and drag require independent review and a new observation before com
     assert.deepEqual(log, ['action', 'input', 'scan', 'complete'])
     t.mock.restoreAll()
   }
+})
+
+test('operating system and shortcut convention are present on every turn', async (t) => {
+  const { options, bodies } = setup(t, [[call('desktop_snapshot')], 'Erledigt.'])
+  options.tools = [tool('desktop_snapshot', async () => ({ text: 'Editor', observed: true }))]
+  await runAgent(options)
+  assert.equal(bodies.length, 2)
+  for (const body of bodies) {
+    const system = JSON.parse(body).messages[0].content
+    assert.match(
+      system,
+      process.platform === 'darwin'
+        ? /macOS.*cmd/i
+        : process.platform === 'win32'
+          ? /Windows.*ctrl/i
+          : /Linux.*ctrl/i,
+    )
+  }
+})
+
+test('a late visible effect is checked once with fresh references and no second click', async (t) => {
+  const { options } = setup(t, [[call('desktop_click', { ref: '@one:e1' })], 'Erledigt.'])
+  options.initialWindow = 'Editor\n["@one:e1","button","Speichern"]'
+  const actions: string[] = []
+  options.tools = [
+    tool('desktop_click', async () => {
+      actions.push('click')
+      return { text: 'ok' }
+    }),
+    tool('desktop_snapshot', async () => {
+      actions.push('read')
+      return { text: 'Editor\n["@two:e1","button","Speichern"]', observed: true }
+    }),
+    tool('desktop_wait_for_change', async () => {
+      actions.push('wait')
+      return { text: 'Editor\nGespeichert', observed: true }
+    }),
+  ]
+  options.review = async (kind, evidence) => kind === 'action' || evidence.includes('Gespeichert')
+  assert.equal(await runAgent(options), 'Erledigt.')
+  assert.deepEqual(actions, ['click', 'read', 'wait'])
+})
+
+test('an unavailable completion check is inconclusive, with no second model plan or input', async (t) => {
+  const { options, bodies } = setup(t, [[call('desktop_switch', { window: 'w1' })], 'Erledigt.'])
+  options.tools = [tool('desktop_switch', async () => ({ text: 'Editor', observed: true }))]
+  options.review = async () => undefined
+  await assert.rejects(runAgent(options), /Ergebnisprüfung hat nicht geantwortet/)
+  assert.equal(bodies.length, 2)
+})
+
+test('verification sees a changed field beyond the first two thousand characters', async (t) => {
+  const { options } = setup(t, [[call('desktop_type', { ref: '@one:e1', text: 'Fertig' })], 'Gespeichert'])
+  const prefix = 'Editor\n' + Array.from({ length: 400 }, (_, i) => 'static ' + i).join('\n')
+  options.initialWindow = prefix + '\nTextfeld leer'
+  options.tools = [
+    tool('desktop_type', async () => ({ text: 'ok' })),
+    tool('desktop_snapshot', async () => ({ text: prefix + '\nTextfeld Fertig', observed: true })),
+  ]
+  options.review = async (kind, evidence) => kind === 'action' || evidence.includes('Textfeld Fertig')
+  assert.equal(await runAgent(options), 'Gespeichert')
 })

@@ -1,3 +1,4 @@
+import { desktopContext } from './platform'
 import { gatewayCost, type Meter } from './cost'
 import { z } from 'zod'
 
@@ -78,7 +79,11 @@ export async function assessAction(
       redirect: 'error',
       signal: requestSignal,
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: DECISION_MODEL, input: JSON.stringify({ task, action }), questions }),
+      body: JSON.stringify({
+        model: DECISION_MODEL,
+        input: JSON.stringify({ platform: desktopContext(), task, action }),
+        questions,
+      }),
     })
     if (!response.ok) {
       await response.body?.cancel()
@@ -97,7 +102,11 @@ export async function assessAction(
   }
 }
 
-export type Review = (kind: 'action' | 'complete', evidence: string, stop?: AbortSignal) => Promise<boolean>
+export type Review = (
+  kind: 'action' | 'complete',
+  evidence: string,
+  stop?: AbortSignal,
+) => Promise<boolean | undefined>
 
 // No reasoning or planner claim is sent. Evaluate only the goal and bounded UI evidence.
 export function reviewer(key: string, task: string, signal: AbortSignal, meter?: Meter): Review {
@@ -124,13 +133,13 @@ export function reviewer(key: string, task: string, signal: AbortSignal, meter?:
         signal: AbortSignal.any([signal, AbortSignal.timeout(4500), ...(stop ? [stop] : [])]),
         body: JSON.stringify({
           model: DECISION_MODEL,
-          input: JSON.stringify({ task, state }),
+          input: JSON.stringify({ platform: desktopContext(), task, state }),
           questions: [{ name: kind, type: 'predicate', instructions }],
         }),
       })
       if (!response.ok) {
         await response.body?.cancel()
-        return false
+        return undefined
       }
       const raw = await response.json()
       meter?.review(gatewayCost(raw))
@@ -138,10 +147,11 @@ export function reviewer(key: string, task: string, signal: AbortSignal, meter?:
         .object({ model: z.literal(DECISION_MODEL), answers: z.tuple([predicate(kind)]) })
         .safeParse(raw)
       signal.throwIfAborted()
-      return parsed.success && parsed.data.answers[0].probability >= (kind === 'action' ? 0.9 : 0.85)
+      if (!parsed.success) return undefined
+      return parsed.data.answers[0].probability >= (kind === 'action' ? 0.9 : 0.85)
     } catch {
       signal.throwIfAborted()
-      return false
+      return undefined
     }
   }
 }

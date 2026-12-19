@@ -3,6 +3,32 @@ export type Language = 'de' | 'en'
 // The agent, desktop adapter and approval policy share canonical German messages.
 // Translate them only for display. User content and model replies are not a dictionary.
 const english: Record<string, string> = {
+  'Fenster im Vordergrund bestätigt': 'Verified the foreground window',
+  'Vordergrundfenster prüfen': 'Checking the foreground window',
+  'Die App ist geöffnet. Ich konnte ihr Fenster aber nicht im Vordergrund bestätigen. Bitte wähle das gewünschte Fenster aus.':
+    'The app is open. I could not confirm the requested window was in front. Please select the window you want.',
+  'Ich sehe noch kein Fenster der App. Prüfe bitte, ob sie noch lädt oder minimiert ist.':
+    'I cannot see an app window yet. Check whether the app is still loading or minimized.',
+  'Die Ergebnisprüfung hat nicht geantwortet. Die Aktion kann bereits erfolgt sein. Bitte prüfe das Fenster, bevor du sie wiederholst.':
+    'The result check did not respond. The action may already have taken effect. Check the window before repeating it.',
+  'Die Sicherheitsprüfung war nicht erreichbar. Ich habe die nächste Aktion nicht ausgeführt. Bitte prüfe die Gateway-Verbindung.':
+    'The safety check was unavailable. I skipped the next action. Check the Gateway connection.',
+  'Die Sicherheitsprüfung konnte das Ziel der nächsten Aktion nicht bestätigen. Ich habe sie nicht ausgeführt. Bitte beschreibe das gewünschte Ziel genauer.':
+    'The safety check could not confirm the target. I skipped this action. Please specify the intended target.',
+  'Im Fenster ist keine Änderung zu sehen. Das Ergebnis ist nicht bestätigt. Bitte prüfe das Ziel, bevor du es erneut versuchst.':
+    'I could not see a change in the window. Please check the target before trying again.',
+  'Das Ergebnis ist nicht bestätigt. Im aktuellen Fenster ist nicht erkennbar, ob alle Schritte erledigt sind. Bitte prüfe den letzten Schritt.':
+    'The window does not show whether all steps were completed. Please check the last step.',
+  'Ich konnte das Fenster nicht bedienen. Bitte prüfe, ob ein Dialog die App blockiert.':
+    'I could not interact with the window. Check whether a dialog is blocking the app.',
+  'Die App wurde nicht gefunden. Prüfe bitte, ob sie installiert ist.':
+    'I could not find the app. Check whether it is installed.',
+  'Das Fenster hat sich verändert. Ich muss das Bedienelement neu suchen.':
+    'The window changed. I need to locate the control again.',
+  'Die App wurde bereits einmal gestartet. Bitte prüfe die offenen Fenster.':
+    'I already tried to launch this app. Please check the open windows.',
+  'Ich konnte den aktuellen Fensterzustand nicht lesen. Bitte prüfe die Bedienungshilfen.':
+    'I could not read the current window. Please check accessibility permissions.',
   'Verbindung zur Planung unterbrochen.': 'Connection to the planner interrupted.',
   'Bereich scrollen': 'Scroll region',
   'Element verschieben': 'Drag element',
@@ -36,7 +62,6 @@ const english: Record<string, string> = {
   'Auftrag verstehen': 'Understanding the request',
   'Ergebnis auswerten': 'Checking the result',
   'Fenster beobachten': 'Waiting for the window to change',
-  'Element markieren': 'Highlighting the element',
   'Fenster auslesen': 'Reading the window',
   'Fensterbild auswerten': 'Reviewing the screenshot',
   'Element anklicken': 'Clicking the element',
@@ -152,10 +177,6 @@ const english: Record<string, string> = {
   'Fensterbild nicht freigegeben oder ungültig.': 'Screenshot invalid or not approved.',
   'Fensterbild nicht verfügbar. Glide nutzt die Bedienungshilfen.':
     'Screenshot unavailable. Glide is using accessibility information.',
-  'Unter Wayland ist kein zuverlässiger Zeiger verfügbar. Bitte den Weg im Text erklären.':
-    'The pointer is unreliable on Wayland. Explain the steps in text.',
-  'Das Element liegt außerhalb des sichtbaren Bildschirms.': 'The element is outside the visible screen.',
-  'Der Hinweis konnte nicht eingeblendet werden.': 'Could not show the marker.',
 }
 
 // Match the fixed frame of the approval only. Names, escaped JSON strings,
@@ -205,4 +226,44 @@ export function localize(text: string, language: Language): string {
     return 'Approved automatically · ' + localizeApproval(text.slice(automatic.length), language)
   if (text.startsWith(failed)) return 'Several actions failed. ' + message(text.slice(failed.length))
   return message(text)
+}
+
+// Turn driver diagnostics into instructions for the operator. Keep the original
+// code in the activity log for troubleshooting, not in the chat summary.
+export function explainFailure(text: string, language: Language): string {
+  const de = language === 'de'
+  const detail = text.replace(/^Mehrere Aktionen fehlgeschlagen\. /, '')
+  if (/^Desktop-Aktion fehlgeschlagen \([A-Z_]+\)\.$/.test(detail))
+    return de
+      ? 'Die App hat die Aktion nicht bestätigt. Bitte prüfe im Fenster, ob sie bereits ausgeführt wurde.'
+      : 'The app did not confirm the action. Check the window to see if it already took effect.'
+  if (
+    [
+      'Unbekannter oder veralteter Verweis. Bitte Fenster neu einlesen.',
+      'Ansicht geändert. Bitte neu einlesen.',
+      'Element oder Fenster geändert. Bitte neu einlesen.',
+      'Fokus oder Position geändert. Bitte neu einlesen.',
+      'Fenster wurde ersetzt. desktop_windows erneut aufrufen.',
+      'Unbekanntes Fenster. desktop_windows erneut aufrufen.',
+    ].includes(detail)
+  )
+    return de
+      ? 'Die Ansicht hat sich geändert. Ich konnte das Ziel nicht mehr sicher erkennen. Bitte bringe das gewünschte Fenster nach vorne.'
+      : 'The view changed and I lost track of the target. Bring the intended window to the front.'
+  if (
+    detail === 'Zuerst ein sichtbares Fenster mit desktop_switch öffnen.' ||
+    detail === 'Das freigegebene Fenster ist nicht im Vordergrund.'
+  )
+    return de
+      ? 'Das gewünschte Fenster ist nicht im Vordergrund. Bitte wähle es aus und versuche es erneut.'
+      : 'The target window is not in front. Select it and try again.'
+  if (detail === 'DeepSeek-Anfrage fehlgeschlagen (HTTP 429).')
+    return de
+      ? 'DeepSeek nimmt gerade zu viele Anfragen entgegen. Bitte warte kurz und versuche es erneut.'
+      : 'DeepSeek is rate-limiting requests. Wait a moment and try again.'
+  if (detail === 'Das Modell hat wiederholt ungültige Aktionen angefordert.')
+    return de
+      ? 'Ich habe kein passendes Bedienelement gefunden. Bitte nenne die App und das gewünschte Ziel.'
+      : 'I could not find a suitable control. Please specify the app and the target.'
+  return localize(text, language)
 }

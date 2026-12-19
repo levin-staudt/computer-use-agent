@@ -12,7 +12,6 @@ export interface Scenario {
 export interface Fixture {
   task: string
   tools: Tool[]
-  guide?: boolean
   fetch: typeof fetch
   approve(message: string): Promise<boolean>
   evaluate(): {

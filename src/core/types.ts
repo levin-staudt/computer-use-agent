@@ -31,7 +31,6 @@ export interface AgentOptions {
   onInference?: (sample: InferenceSample) => void
   retryDelayMs?: number
   history?: { task: string; result: string }[]
-  guide?: boolean
   initialWindow?: string
   takeFrame?: () => string | undefined
   key: string

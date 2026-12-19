@@ -5,12 +5,12 @@ import type { AgentOptions, Tool } from '../src/core/types'
 
 const event = (delta: object, finish_reason: string | null = null) =>
   'data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + '\n\n'
-const sse = (text: string) =>
-  new Response(text, { headers: { 'content-type': 'text/event-stream' } })
+const sse = (text: string) => new Response(text, { headers: { 'content-type': 'text/event-stream' } })
 const request = (id: string, name: string, args: object) =>
   sse(
-    event({ tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }) +
-      event({}, 'tool_calls'),
+    event({
+      tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+    }) + event({}, 'tool_calls'),
   )
 const answer = (text: string) => sse(event({ content: text }, 'stop'))
 
@@ -59,10 +59,13 @@ const done = () => answer('Erledigt.')
 
 test('completion review starts before the final planner response and never sees its claim', async () => {
   const events: string[] = []
-  const { options } = fixture([click(1), () => {
-    events.push('answer')
-    return done()
-  }])
+  const { options } = fixture([
+    click(1),
+    () => {
+      events.push('answer')
+      return done()
+    },
+  ])
   const result = await runAgent({
     ...options,
     async review(kind, evidence) {
@@ -81,14 +84,17 @@ test('completion review starts before the final planner response and never sees 
 test('intermediate work cancels the sole speculative check and discards a stale success', async () => {
   const { options } = fixture([click(1), click(2), click(3), done, done])
   const checks: { text: string; stop?: AbortSignal }[] = []
-  await assert.rejects(runAgent({
-    ...options,
-    async review(kind, text, stop) {
-      if (kind === 'action') return true
-      checks.push({ text, stop })
-      return checks.length === 1
-    },
-  }), /nicht bestätigt/)
+  await assert.rejects(
+    runAgent({
+      ...options,
+      async review(kind, text, stop) {
+        if (kind === 'action') return true
+        checks.push({ text, stop })
+        return checks.length === 1
+      },
+    }),
+    /nicht bestätigt/,
+  )
   assert.equal(checks.length, 3) // one speculation and two rejected answers
   assert.equal(checks[0].stop?.aborted, true)
   assert.match(checks[0].text, /Schritt 2/)
@@ -101,32 +107,31 @@ test('intermediate work cancels the sole speculative check and discards a stale 
 test('planner errors cancel unused completion checks', async () => {
   const { options } = fixture([click(1), () => answer('FEHLER: Abbruch.')])
   const stops: AbortSignal[] = []
-  await assert.rejects(runAgent({
-    ...options,
-    async review(kind, _, stop) {
-      if (kind === 'complete' && stop) stops.push(stop)
-      return true
-    },
-  }), /Abbruch/)
+  await assert.rejects(
+    runAgent({
+      ...options,
+      async review(kind, _, stop) {
+        if (kind === 'complete' && stop) stops.push(stop)
+        return true
+      },
+    }),
+    /Abbruch/,
+  )
   assert.equal(stops[0]?.aborted, true)
 })
 
-test('no speculation for unchanged states or guide mode', async () => {
-  for (const guide of [false, true]) {
-    const { options } = fixture([click(1), done, done], !guide)
-    let checks = 0
-    const result = runAgent({
-      ...options,
-      guide,
-      async review(kind) {
-        if (kind === 'complete') checks++
-        return true
-      },
-    })
-    if (guide) assert.equal(await result, 'Erledigt.')
-    else await assert.rejects(result, /nicht bestätigt/)
-    assert.equal(checks, 0)
-  }
+test('no speculation for unchanged states', async () => {
+  const { options } = fixture([click(1), done, done], true)
+  let checks = 0
+  const result = runAgent({
+    ...options,
+    async review(kind) {
+      if (kind === 'complete') checks++
+      return true
+    },
+  })
+  await assert.rejects(result, /nicht bestätigt/)
+  assert.equal(checks, 0)
 })
 
 test('a user stop cancels in-flight review even before the planner has finished', async () => {
@@ -146,10 +151,14 @@ test('a user stop cancels in-flight review even before the planner has finished'
       async review(kind, _, stop) {
         if (kind === 'action') return true
         return new Promise<boolean>((resolve) => {
-          stop?.addEventListener('abort', () => {
-            cancelled = true
-            resolve(false)
-          }, { once: true })
+          stop?.addEventListener(
+            'abort',
+            () => {
+              cancelled = true
+              resolve(false)
+            },
+            { once: true },
+          )
         })
       },
     }),

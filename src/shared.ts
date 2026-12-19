@@ -5,7 +5,6 @@ import type { Step, DeepSeekModel, Reasoning } from './core/types'
 
 export type Entry = Step & { ms: number }
 export type LiveEvent = { kind: 'partial' | 'final' | 'error'; text: string }
-export type RunMode = 'guide' | 'drive'
 export interface Settings {
   hasKey: boolean
   envKey: boolean
@@ -21,13 +20,12 @@ export interface Request {
   model: DeepSeekModel | 'auto'
   reasoning: Reasoning
   followUp: boolean
-  mode: RunMode
   vision: boolean
 }
 export type Progress = { entry: Entry; engine?: 'local' | DeepSeekModel; reasoning?: Reasoning }
 export interface Result {
   chat?: { id: string; cost: Cost; temporary: boolean }
-  status: 'done' | 'error' | 'stopped'
+  status: 'done' | 'error' | 'stopped' | 'unverified'
   message: string
   ms: number
 }
@@ -43,7 +41,6 @@ export interface Bridge {
   start(request: Request): Promise<Result>
   stop(): void
   clear(): void
-  clearMarker(): void
   speech(samples: Float32Array, language?: Language): Promise<string>
   cancelSpeech(): void
   clip(samples: Float32Array): Promise<string>

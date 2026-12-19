@@ -111,7 +111,7 @@ async function test(win) {
   electron.ipcMain.handle('clip', (_, samples) => {
     assert.equal(samples.length, 8000)
     clips++
-    return 'Clear marker.'
+    return 'Stop.'
   })
   await run(`(()=>{
     window.openTracks=0

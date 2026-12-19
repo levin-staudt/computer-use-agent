@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { desktopContext } from '../src/core/platform'
 import { reviewer, assessAction, DECISION_MODEL, eligibleAction } from '../src/core/decisions'
 
 const key = 'synthetic-key'
@@ -78,7 +79,7 @@ test('Vercel Decisions receives exactly one action and task, with no credential 
   assert.equal(new Headers(options.headers).get('authorization'), 'Bearer ' + key)
   const body = JSON.parse(String(options.body))
   assert.equal(body.model, 'openai/gpt-6-luna-decisions')
-  assert.deepEqual(JSON.parse(body.input), { task, action })
+  assert.deepEqual(JSON.parse(body.input), { platform: desktopContext(), task, action })
   assert.deepEqual(
     body.questions.map((q: { name: string; type: string }) => [q.name, q.type]),
     [
@@ -146,7 +147,7 @@ test('the independent reviewer rejects secret-bearing actions, weak scores and s
   assert.equal(await judge('action', 'Calculator\npassword: test'), false)
   assert.equal(fetch.mock.callCount(), 0)
   assert.equal(await judge('action', 'Calculator\nClick 1'), true)
-  assert.equal(await judge('complete', 'Calculator'), false)
+  assert.equal(await judge('complete', 'Calculator'), undefined)
   fetch.mock.mockImplementation(async () =>
     Response.json({
       model: DECISION_MODEL,
@@ -157,5 +158,26 @@ test('the independent reviewer rejects secret-bearing actions, weak scores and s
   fetch.mock.mockImplementation(async () => {
     throw new Error('unavailable')
   })
-  assert.equal(await judge('action', 'Calculator'), false)
+  assert.equal(await judge('action', 'Calculator'), undefined)
+})
+
+test('the safety and final checks receive the desktop operating system', async (t) => {
+  const judge = reviewer(key, task, active)
+  const systems: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { input, questions } = JSON.parse(String(init.body))
+    systems.push(JSON.parse(input).platform)
+    return Response.json({
+      model: DECISION_MODEL,
+      answers: [{ name: questions[0].name, type: 'predicate', probability: 1 }],
+    })
+  })
+  await judge('action', 'Calculator')
+  await judge('complete', 'Calculator')
+  assert.equal(systems.length, 2)
+  for (const name of systems)
+    assert.match(
+      name,
+      process.platform === 'darwin' ? /macOS/ : process.platform === 'win32' ? /Windows/ : /Linux/,
+    )
 })

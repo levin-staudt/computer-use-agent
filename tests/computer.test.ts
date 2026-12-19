@@ -73,17 +73,14 @@ test('computer-wide tasks isolate same-app windows and invalidate refs across ap
   await assert.rejects(run('windows'))
 })
 
-test('computer tools reject replaced windows, commands, secrets and drive actions in guide mode', async () => {
+test('computer tools reject replaced windows, commands, secrets and removed capabilities', async () => {
   const { computer, calls, wins, run } = await setup()
   wins[0].pid++
   await assert.rejects(run('switch', { window: 'w1' }))
   for (const app of ['Terminal', 'bash', 'Calculator --arg x', '/usr/bin/open', 'file:///tmp/x', 'Glide'])
     await assert.rejects(run('open', { app }))
   assert.equal(calls.length, 3)
-  const guide = permitted(computer.tools, 'guide').map((t) => t.name)
-  assert.ok(guide.includes('desktop_windows'))
-  for (const name of ['desktop_open', 'desktop_click', 'desktop_press', 'desktop_type'])
-    assert.ok(!guide.includes(name))
+  assert.ok(!permitted(computer.tools).some((t) => t.name === 'desktop_point'))
 })
 
 test('launch cannot replay blindly and listing windows does not reveal unique document titles', async () => {
@@ -169,14 +166,23 @@ test('focused selection needs one fresh identity check and never snapshots a rep
     wins[0].is_focused = true
     calls.length = 0
     assert.match((await run('switch', { window: 'w1' })).text, /@snapa/)
-    assert.deepEqual(calls.map(([cmd]) => cmd), ['list-windows', 'snapshot'])
+    assert.deepEqual(
+      calls.map(([cmd]) => cmd),
+      ['list-windows', 'snapshot'],
+    )
     calls.length = 0
     await run('snapshot')
-    assert.deepEqual(calls.map(([cmd]) => cmd), ['list-windows', 'snapshot'])
+    assert.deepEqual(
+      calls.map(([cmd]) => cmd),
+      ['list-windows', 'snapshot'],
+    )
     calls.length = 0
     wins[0].process_instance = 'replacement'
     await assert.rejects(run('switch', { window: 'w1' }), /ersetzt/)
-    assert.deepEqual(calls.map(([cmd]) => cmd), ['list-windows'])
+    assert.deepEqual(
+      calls.map(([cmd]) => cmd),
+      ['list-windows'],
+    )
   } finally {
     await computer.close()
   }

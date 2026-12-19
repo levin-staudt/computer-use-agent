@@ -3,7 +3,7 @@ import { permitted } from '../src/core/session'
 import type { AgentOptions, InferenceSample, Tool } from '../src/core/types'
 import type { Scenario } from './scenarios'
 
-const actions = new Set(['desktop_click', 'desktop_type', 'desktop_press', 'desktop_point'])
+const actions = new Set(['desktop_click', 'desktop_type', 'desktop_press'])
 const time = () => performance.now()
 
 // Only the tools and the initial public observation cross the agent boundary.
@@ -42,7 +42,7 @@ export async function runCase(
     },
     { once: true },
   )
-  const tools: Tool[] = permitted(fixture.tools, fixture.guide ? 'guide' : 'drive').map((tool) => ({
+  const tools: Tool[] = permitted(fixture.tools).map((tool) => ({
     ...tool,
     async run(args, stop) {
       const start = time()
@@ -89,7 +89,6 @@ export async function runCase(
       tools,
       initialWindow,
       signal,
-      guide: fixture.guide,
       transport: liveKey ? undefined : fixture.fetch,
       retryDelayMs: liveKey ? undefined : 0,
       onInvalidRequest: () => {

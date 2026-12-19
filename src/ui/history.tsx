@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ChevronRight, MessageSquare, Trash2 } from 'lucide-react'
 import type { History } from '../main/archive'
 import type { Cost } from '../core/cost'
-import { localize, type Language } from '../i18n'
+import { explainFailure, type Language } from '../i18n'
 
 export function costLabel(cost: Cost, language: Language) {
   if (!cost.usd)
@@ -153,12 +153,16 @@ export function ChatHistory({
             <span className="grow" />
             {turn.status !== 'done' && (
               <small className="caution">
-                {turn.status === 'stopped' ? t('Gestoppt', 'Stopped') : t('Fehler', 'Error')}
+                {turn.status === 'stopped'
+                  ? t('Gestoppt', 'Stopped')
+                  : turn.status === 'unverified'
+                    ? t('Nicht bestätigt', 'Unverified')
+                    : t('Fehler', 'Error')}
               </small>
             )}
             {price(turn.cost)}
           </div>
-          <p>{turn.status === 'done' ? turn.message : localize(turn.message, language)}</p>
+          <p>{turn.status === 'done' ? turn.message : explainFailure(turn.message, language)}</p>
         </article>
       ))}
       <div className="row removeChat">

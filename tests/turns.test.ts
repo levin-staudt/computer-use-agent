@@ -8,7 +8,6 @@ const req: Request = {
   model: 'deepseek-v4-pro',
   reasoning: 'low',
   vision: false,
-  mode: 'drive',
   followUp: false,
 }
 test('interruption cancels execution, drops queued corrections, waits for cleanup', async () => {
@@ -38,13 +37,10 @@ test('interruption cancels execution, drops queued corrections, waits for cleanu
   assert.equal((await c)?.message, 'C')
   assert.deepEqual(events, ['A', 'stop', 'C'])
 })
-test('voice stop and marker commands are local and unambiguous', () => {
+test('voice stop commands are local and unambiguous', () => {
   assert.equal(voiceCommand('Glide, Stopp!'), 'stop')
-  assert.equal(voiceCommand('Markierung entfernen.'), 'clear')
   assert.equal(voiceCommand('Schreibe Stopp in eine Datei'), 'task')
   assert.equal(voiceCommand('Glide, cancel!'), 'stop')
-  assert.equal(voiceCommand('Clear the marker.'), 'clear')
-  assert.equal(voiceCommand('Hide arrow'), 'clear')
   assert.equal(voiceCommand('Write stop in the file'), 'task')
   assert.equal(voiceCommand('Cancel my appointment.'), 'task')
 })

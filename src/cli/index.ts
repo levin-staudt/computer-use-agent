@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util'
 import { Glide } from './runtime'
-import { localize } from '../i18n'
+import { explainFailure, localize } from '../i18n'
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -8,7 +8,6 @@ async function main() {
     options: {
       help: { type: 'boolean', short: 'h' },
       json: { type: 'boolean' },
-      guide: { type: 'boolean' },
       model: { type: 'string', default: 'auto' },
       reasoning: { type: 'string', default: 'low' },
       language: { type: 'string', default: 'de' },
@@ -18,7 +17,7 @@ async function main() {
   const task = positionals.join(' ').trim()
   if (values.help || !task) {
     console.log(
-      'glide [--json] [--guide] [--vision] [--language de|en] [--model auto|deepseek-flash|deepseek-v4-pro] [--reasoning off|low|high|max] "Task"\nRequires a visible desktop. Set DEEPSEEK_API_KEY for planned tasks. Ctrl+C or Escape in this terminal stops the run.',
+      'glide [--json] [--vision] [--language de|en] [--model auto|deepseek-flash|deepseek-v4-pro] [--reasoning off|low|high|max] "Task"\nRequires a visible desktop. Set DEEPSEEK_API_KEY for planned tasks. Ctrl+C or Escape in this terminal stops the run.',
     )
     return values.help ? 0 : 2
   }
@@ -39,7 +38,6 @@ async function main() {
       {
         task,
         language: values.language,
-        mode: values.guide ? 'guide' : 'drive',
         vision: !!values.vision,
         model: values.model,
         reasoning: values.reasoning,
@@ -51,11 +49,12 @@ async function main() {
         key: async () => process.env.DEEPSEEK_API_KEY?.trim() ?? '',
         progress: ({ entry, engine, reasoning }) =>
           output({ type: 'progress', ...entry, engine, reasoning }, localize(entry.text, lang)),
-        point: (marker) =>
-          output({ type: 'marker', ...marker }, marker.label + ' (' + marker.x + ', ' + marker.y + ')'),
       },
     )
-    output({ type: 'result', ...result }, localize(result.message, lang))
+    output(
+      { type: 'result', ...result },
+      result.status === 'done' ? result.message : explainFailure(result.message, lang),
+    )
     return result.status === 'done' ? 0 : result.status === 'stopped' ? 130 : 1
   } finally {
     clearTimeout(timer)

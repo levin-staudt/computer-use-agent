@@ -5,7 +5,7 @@ import { addCost, costSchema } from '../core/cost'
 const turn = z.strictObject({
   task: z.string().max(4000),
   message: z.string(),
-  status: z.enum(['done', 'error', 'stopped']),
+  status: z.enum(['done', 'error', 'stopped', 'unverified']),
   at: z.int().nonnegative(),
   ms: z.number().nonnegative(),
   model: z.enum(['local', 'deepseek-v4-pro', 'deepseek-flash']).optional(),

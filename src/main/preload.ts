@@ -7,7 +7,6 @@ const bridge: Bridge = {
   settings: () => ipcRenderer.invoke('settings'),
   key: (value, gateway) => ipcRenderer.invoke('key', value, gateway),
   clear: () => ipcRenderer.send('clear'),
-  clearMarker: () => ipcRenderer.send('clear-marker'),
   clip: (samples) => ipcRenderer.invoke('clip', samples),
   cancelClip: () => ipcRenderer.send('clip-cancel'),
   openLive: (language) => ipcRenderer.invoke('live-open', language),

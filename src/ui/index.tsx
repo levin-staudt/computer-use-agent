@@ -3,9 +3,6 @@ import { createRoot } from 'react-dom/client'
 import {
   AudioLines,
   History,
-  MousePointer2,
-  ScanEye,
-  EyeOff,
   ArrowUp,
   ArrowLeft,
   ChevronDown,
@@ -26,7 +23,7 @@ import {
   FileText,
 } from 'lucide-react'
 import '@fontsource-variable/geist/index.css'
-import { localize, type Language } from '../i18n'
+import { explainFailure, localize, type Language } from '../i18n'
 import './style.css'
 import { ChatHistory, costLabel } from './history'
 import { usePush } from './push'
@@ -73,7 +70,6 @@ function App() {
   const [selected, select] = useState<string>()
   const [key, setKey] = useState('')
   const [gatewayInput, enterGateway] = useState('')
-  const [mode, setMode] = useState<'guide' | 'drive'>('drive')
   const [model, setModel] = useState<DeepSeekModel | 'auto'>(() => {
     const saved = localStorage.getItem('glide.model')
     return saved === 'deepseek-flash' || saved === 'deepseek-v4-pro' ? saved : 'auto'
@@ -128,7 +124,6 @@ function App() {
   function spoken(text: string) {
     const command = voiceCommand(text)
     if (command === 'stop') halt()
-    else if (command === 'clear') api.clearMarker()
     else void submit(text)
   }
   const [handsFree, setHandsFree] = useState(false)
@@ -155,7 +150,6 @@ function App() {
     push.cancel()
     live.close()
     voice.cancel()
-    api.clearMarker()
     if (busy.current) interrupt()
   }
   function toggleLive() {
@@ -273,7 +267,6 @@ function App() {
       language,
       model,
       reasoning,
-      mode,
       vision,
       followUp,
     })
@@ -337,9 +330,7 @@ function App() {
     ? t('Auftrag korrigieren …', 'Correct the task…')
     : last
       ? t('Wie geht es weiter?', 'What’s next?')
-      : mode === 'guide'
-        ? t('Was soll ich dir zeigen?', 'What should I show you?')
-        : t('Was soll ich für dich tun?', 'What can I do for you?')
+      : t('Was soll ich für dich tun?', 'What can I do for you?')
 
   function credential(gateway: boolean) {
     const saved = gateway ? settings?.gateway : settings?.hasKey
@@ -579,7 +570,7 @@ function App() {
                 ) : result?.status === 'done' ? (
                   <CircleCheck className="success" />
                 ) : (
-                  <CircleAlert className="alert" />
+                  <CircleAlert className={result?.status === 'unverified' ? 'uncertain' : 'alert'} />
                 )}
                 <strong>
                   {running
@@ -590,7 +581,9 @@ function App() {
                       ? t('Abgeschlossen', 'Completed')
                       : result?.status === 'stopped'
                         ? t('Gestoppt', 'Stopped')
-                        : t('Nicht abgeschlossen', 'Incomplete')}
+                        : result?.status === 'unverified'
+                          ? t('Nicht bestätigt', 'Unverified')
+                          : t('Fehlgeschlagen', 'Failed')}
                 </strong>
                 <div className="grow" />
                 {result?.chat && (
@@ -622,7 +615,7 @@ function App() {
               </div>
               {result && (
                 <p className="message">
-                  {result.status === 'done' ? result.message : localize(result.message, language)}
+                  {result.status === 'done' ? result.message : explainFailure(result.message, language)}
                 </p>
               )}
               {expanded && (
@@ -645,12 +638,6 @@ function App() {
               )}
               {result && (
                 <div className="row next">
-                  {mode === 'guide' && (
-                    <button onClick={() => api.clearMarker()}>
-                      <EyeOff />
-                      {t('Markierung aus', 'Clear marker')}
-                    </button>
-                  )}
                   <div className="grow" />
                   <button title={t('Auftrag bearbeiten', 'Edit task')} onClick={() => reset(true)}>
                     <RotateCcw />
@@ -698,33 +685,6 @@ function App() {
           )}
           {!compact && (
             <div className="row controls">
-              <div className="segment modes" aria-label={t('Modus', 'Mode')}>
-                <button
-                  data-mode="drive"
-                  disabled={busyUI}
-                  aria-pressed={mode === 'drive'}
-                  title={t('Aktionen ausführen', 'Perform actions')}
-                  onClick={() => {
-                    setMode('drive')
-                    api.clearMarker()
-                  }}
-                >
-                  <MousePointer2 />
-                  {t('Ausführen', 'Act')}
-                </button>
-                <button
-                  data-mode="guide"
-                  disabled={busyUI}
-                  aria-pressed={mode === 'guide'}
-                  title={t('Nur zeigen und erklären', 'Only show and explain')}
-                  onClick={() => {
-                    setMode('guide')
-                  }}
-                >
-                  <ScanEye />
-                  {t('Zeigen', 'Guide')}
-                </button>
-              </div>
               <button
                 className={'optionsToggle' + (vision ? ' enabled' : '')}
                 title={t('Zugriffsoptionen', 'Access options')}

@@ -1,3 +1,4 @@
+import { Unverified } from '../core/observation'
 import { WebSocketServer, WebSocket } from 'ws'
 import { z } from 'zod'
 import { channel, config, limit, path } from './protocol'
@@ -119,6 +120,7 @@ process.once('message', (raw) => {
             (error) =>
               socket.send(
                 wire.encode('task.error', {
+                  unverified: error instanceof Unverified,
                   message: error instanceof Error ? error.message : 'Auftrag fehlgeschlagen.',
                 }),
               ),

@@ -40,7 +40,5 @@ export function voiceCommand(text: string) {
     .replace(/[.!?,]+$/, '')
     .replace(/^glide[, ]+/, '')
   if (/^(?:stopp?|halt|abbrechen|aufhören|pause|stoppen|anhalten|cancel)$/.test(utterance)) return 'stop'
-  if (/^(?:markierung|hinweis|pfeil) (?:löschen|ausblenden|entfernen)$/.test(utterance)) return 'clear'
-  if (/^(?:clear|hide|remove) (?:the )?(?:marker|pointer|arrow|highlight)$/.test(utterance)) return 'clear'
   return 'task'
 }

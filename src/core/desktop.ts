@@ -11,15 +11,13 @@ import type { Args, Tool } from './types'
 
 type Invoke = (argv: string[], signal: AbortSignal, input?: string) => Promise<unknown>
 
-export interface Marker {
+export interface InputBounds {
   x: number
   y: number
   width: number
   height: number
-  label: string
 }
-type Guide = (marker: Marker) => void | Promise<void>
-type BeforeInput = (bounds: Omit<Marker, 'label'>) => (() => void) | void
+type BeforeInput = (bounds: InputBounds) => (() => void) | void
 
 let resolvedNative: { binary: string; helper?: string } | undefined
 
@@ -72,8 +70,9 @@ function nativeCommand() {
 const errors: Record<string, string> = {
   PERM_DENIED: 'Berechtigung fehlt. Bitte die Bedienungshilfen und ggf. Bildschirmaufnahme prüfen.',
   AMBIGUOUS_TARGET: 'Mehrere mögliche Ziele. Bitte nur ein Fenster der gewählten App offen lassen.',
-  STALE_REF: 'Ansicht geändert. Bitte neu einlesen.',
-  APP_NOT_FOUND: 'Bitte die App öffnen und ihren genauen Namen prüfen.',
+  STALE_REF: 'Das Fenster hat sich verändert. Ich muss das Bedienelement neu suchen.',
+  ACTION_FAILED: 'Ich konnte das Fenster nicht bedienen. Bitte prüfe, ob ein Dialog die App blockiert.',
+  APP_NOT_FOUND: 'Die App wurde nicht gefunden. Prüfe bitte, ob sie installiert ist.',
   WINDOW_NOT_FOUND: 'Kein Fenster gefunden. Bitte die App öffnen.',
   PLATFORM_NOT_SUPPORTED: 'Diese Aktion ist auf diesem Desktop nicht verfügbar.',
 }
@@ -184,15 +183,6 @@ const click = z.strictObject({ ref })
 const typeText = z.strictObject({ ref, text })
 const snapshot = z.strictObject({ includeText: z.boolean().optional() })
 const empty = z.strictObject({})
-const point = z.strictObject({
-  ref,
-  label: z
-    .string()
-    .trim()
-    .min(1)
-    .max(64)
-    .regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u),
-})
 const rectangle = z.object({
   x: z.number().min(-100000).max(100000),
   y: z.number().min(-100000).max(100000),
@@ -339,7 +329,6 @@ export function desktopTools(...args: Parameters<typeof createDesktopTools>): To
 function createDesktopTools(
   target: string,
   execute: Invoke = invoke,
-  guide?: Guide,
   returningFromApproval?: () => boolean,
   beforeInput?: BeforeInput,
   selected?: WindowInfo,
@@ -620,12 +609,14 @@ function createDesktopTools(
         'Wait briefly for a pending UI change in ' +
         app +
         '. Returns a fresh snapshot with new refs. Do not loop on a timeout.',
-      parameters: parameters({}),
+      parameters: parameters({ timeoutMs: { type: 'integer', minimum: 350, maximum: 3000 } }, []),
       async run(args, signal) {
-        empty.parse(args)
+        const { timeoutMs } = z
+          .strictObject({ timeoutMs: z.int().min(350).max(3000).default(3000) })
+          .parse(args)
         const baseline = last
         if (!baseline) return observe(true, signal)
-        const until = performance.now() + 3000
+        const until = performance.now() + timeoutMs
         let current
         do {
           await delay(350, undefined, { signal })
@@ -699,7 +690,7 @@ function createDesktopTools(
       },
     },
   ]
-  if (!guide) {
+  {
     const axis = z.number().int().min(0).max(999)
     const xy = z.strictObject({ x: axis, y: axis })
     const frame = z.string().regex(/^[a-f0-9]{20}$/)
@@ -853,99 +844,73 @@ function createDesktopTools(
       },
     )
   }
-  if (!guide)
-    tools.push({
-      name: 'desktop_visual_click',
-      description:
-        'Only if accessibility has no matching control. First call desktop_screenshot. Give its frame ID and the target center relative to that image. Each axis is 0 through 999 from the top left. One visible left click.',
-      parameters: parameters(
-        {
-          frame: { type: 'string' },
-          x: { type: 'integer', minimum: 0, maximum: 999 },
-          y: { type: 'integer', minimum: 0, maximum: 999 },
-          target: { type: 'string', minLength: 1, maxLength: 80 },
-        },
-        ['frame', 'x', 'y', 'target'],
-      ),
-      async run(args, signal) {
-        const coord = z.number().int().min(0).max(999)
-        const point = z
-          .strictObject({
-            frame: z.string().regex(/^[a-f0-9]{20}$/),
-            x: coord,
-            y: coord,
-            target: z.string().trim().min(1).max(80),
-          })
-          .parse(args)
-        const shot = visual
-        visual = undefined
-        if (
-          !shot ||
-          !last ||
-          last !== shot.observation ||
-          point.frame !== shot.frame ||
-          last.protectedFocus ||
-          fileManager.test(normalize(app))
-        )
-          throw Error('Fensterbild ist veraltet.')
-        const previous = last
-        last = undefined
-        const { x, y, width, height } = shot.window.bounds
-        const px = Math.floor(x + (width * point.x) / 1000),
-          py = Math.floor(y + (height * point.y) / 1000)
-        const restore = beforeInput?.({ x: px, y: py, width: 1, height: 1 })
-        try {
-          const check = async () => {
-            const live = await foreground(signal)
-            if (
-              live.title !== shot.window.title ||
-              JSON.stringify(live.bounds) !== JSON.stringify(shot.window.bounds)
-            )
-              throw Error('Fensterbild ist veraltet.')
-            return live
-          }
-          const current = await capture(await check(), signal)
-          if (current.frame !== point.frame) throw Error('Fensterbild ist veraltet.')
-          await check()
-          signal.throwIfAborted()
-          policy?.beforeClick(
-            app,
-            shot.window.title ?? '',
-            point.target,
-            [...previous.refs.values()].map((v) => v.node.value ?? ''),
+  tools.push({
+    name: 'desktop_visual_click',
+    description:
+      'Only if accessibility has no matching control. First call desktop_screenshot. Give its frame ID and the target center relative to that image. Each axis is 0 through 999 from the top left. One visible left click.',
+    parameters: parameters(
+      {
+        frame: { type: 'string' },
+        x: { type: 'integer', minimum: 0, maximum: 999 },
+        y: { type: 'integer', minimum: 0, maximum: 999 },
+        target: { type: 'string', minLength: 1, maxLength: 80 },
+      },
+      ['frame', 'x', 'y', 'target'],
+    ),
+    async run(args, signal) {
+      const coord = z.number().int().min(0).max(999)
+      const point = z
+        .strictObject({
+          frame: z.string().regex(/^[a-f0-9]{20}$/),
+          x: coord,
+          y: coord,
+          target: z.string().trim().min(1).max(80),
+        })
+        .parse(args)
+      const shot = visual
+      visual = undefined
+      if (
+        !shot ||
+        !last ||
+        last !== shot.observation ||
+        point.frame !== shot.frame ||
+        last.protectedFocus ||
+        fileManager.test(normalize(app))
+      )
+        throw Error('Fensterbild ist veraltet.')
+      const previous = last
+      last = undefined
+      const { x, y, width, height } = shot.window.bounds
+      const px = Math.floor(x + (width * point.x) / 1000),
+        py = Math.floor(y + (height * point.y) / 1000)
+      const restore = beforeInput?.({ x: px, y: py, width: 1, height: 1 })
+      try {
+        const check = async () => {
+          const live = await foreground(signal)
+          if (
+            live.title !== shot.window.title ||
+            JSON.stringify(live.bounds) !== JSON.stringify(shot.window.bounds)
           )
-          await run(['mouse-click', '--xy=' + px + ',' + py, '--headed'], signal)
-          return done
-        } finally {
-          restore?.()
+            throw Error('Fensterbild ist veraltet.')
+          return live
         }
-      },
-    })
-  if (guide) {
-    tools.push({
-      name: 'desktop_point',
-      description:
-        'Show a temporary pointer on a visible element in ' +
-        app +
-        ' without clicking or changing it. Use a short instruction in the requested language.',
-      parameters: parameters(
-        {
-          ref: { type: 'string', description: 'Current desktop_snapshot element ref' },
-          label: { type: 'string', minLength: 1, maxLength: 64 },
-        },
-        ['ref', 'label'],
-      ),
-      async run(args, signal) {
-        const { ref: id, label } = point.parse(args)
-        lookup(id)
-        const bounds = await position(id, await foreground(signal), signal)
+        const current = await capture(await check(), signal)
+        if (current.frame !== point.frame) throw Error('Fensterbild ist veraltet.')
+        await check()
         signal.throwIfAborted()
-        lookup(id)
-        await guide({ ...bounds, label })
-        return { text: 'Element markiert. Keine Eingabe ausgeführt.', observed: true }
-      },
-    })
-  }
+        policy?.beforeClick(
+          app,
+          shot.window.title ?? '',
+          point.target,
+          [...previous.refs.values()].map((v) => v.node.value ?? ''),
+        )
+        await run(['mouse-click', '--xy=' + px + ',' + py, '--headed'], signal)
+        return done
+      } finally {
+        restore?.()
+      }
+    },
+  })
   return { tools, observe }
 }
 
@@ -976,14 +941,13 @@ export async function beginDesktop(
   target: string,
   signal: AbortSignal,
   run: Invoke = invoke,
-  guide?: Guide,
   returningFromApproval?: () => boolean,
   beforeInput?: BeforeInput,
 ) {
   if (!appName.safeParse(target).success) throw new Error('Ungültiger App-Name.')
   const session = await startSession(signal, run)
   return {
-    tools: desktopTools(target, session.execute, guide, returningFromApproval, beforeInput),
+    tools: desktopTools(target, session.execute, returningFromApproval, beforeInput),
     close: session.close,
   }
 }
@@ -1041,7 +1005,6 @@ const sameWindow = (a: WindowInfo, b: WindowInfo) =>
 export async function beginComputer(
   signal: AbortSignal,
   run: Invoke = invoke,
-  guide?: Guide,
   beforeInput?: BeforeInput,
   onWindow?: (name: string) => void,
   policy?: ReturnType<typeof taskPolicy>,
@@ -1090,7 +1053,7 @@ export async function beginComputer(
     active = undefined
     if (!w.is_focused) await execute(['focus-window', '--window-id', w.id, '--headed'], stop)
     stop.throwIfAborted()
-    const adapter = createDesktopTools(w.app_name, execute, guide, undefined, beforeInput, w, policy)
+    const adapter = createDesktopTools(w.app_name, execute, undefined, beforeInput, w, policy)
     // Only reuse the immediately preceding live lookup. A focus command
     // invalidates that observation, so its result needs another foreground check.
     const result = await adapter.observe(true, stop, w.is_focused ? w : undefined)
@@ -1112,9 +1075,8 @@ export async function beginComputer(
     },
     {
       name: 'desktop_switch',
-      description: guide
-        ? 'Bring the requested window forward for guidance. No input into its controls.'
-        : 'Switch to an existing visible window by handle and return its current controls. Invalidates earlier refs.',
+      description:
+        'Switch to an existing visible window by handle and return its current controls. Invalidates earlier refs.',
       parameters: parameters({ window: { type: 'string' } }, ['window']),
       async run(args, stop) {
         const { window } = z.strictObject({ window: z.string() }).parse(args)
@@ -1135,9 +1097,9 @@ export async function beginComputer(
       parameters: parameters({ app: { type: 'string', enum: Object.keys(launchers) } }, ['app']),
       async run(args, stop) {
         const { app } = z.strictObject({ app: z.string() }).parse(args)
-        if (guide || !Object.hasOwn(launchers, app)) throw new Error('App nicht verfügbar.')
+        if (!Object.hasOwn(launchers, app)) throw new Error('App nicht verfügbar.')
         if (launched.has(app))
-          throw new Error('Already attempted to open this app. Inspect available windows or use another app.')
+          throw new Error('Die App wurde bereits einmal gestartet. Bitte prüfe die offenen Fenster.')
         launched.add(app)
         active = undefined
         const reply = await execute(
@@ -1160,32 +1122,34 @@ export async function beginComputer(
   ]
   // Match the static tool schema to the platform. Each concrete adapter
   // validates the available shortcuts for its own application again.
-  const template = desktopTools('the selected app', execute, guide)
-  const forwarded = template.map((item): Tool => ({
-    name: item.name,
-    description: item.description.replace(' Requires explicit permission.', ''),
-    parameters:
-      item.name === 'desktop_press'
-        ? parameters(
-            {
-              key: {
-                type: 'string',
-                description:
-                  'Use return, tab, shift+tab, arrows or an allowed app shortcut. Modifier: ' +
-                  (process.platform === 'darwin' ? 'cmd' : 'ctrl') +
-                  '. Browser: modifier+l/t/f, downloads ' +
-                  (process.platform === 'darwin' ? 'cmd+shift+j' : 'ctrl+j') +
-                  '. Save: modifier+s. File manager: modifier+f searches by name, return opens the selected item on Linux or Windows. Use Trash only on explicit request.',
+  const template = desktopTools('the selected app', execute)
+  const forwarded = template.map(
+    (item): Tool => ({
+      name: item.name,
+      description: item.description.replace(' Requires explicit permission.', ''),
+      parameters:
+        item.name === 'desktop_press'
+          ? parameters(
+              {
+                key: {
+                  type: 'string',
+                  description:
+                    'Use return, tab, shift+tab, arrows or an allowed app shortcut. Modifier: ' +
+                    (process.platform === 'darwin' ? 'cmd' : 'ctrl') +
+                    '. Browser: modifier+l/t/f, downloads ' +
+                    (process.platform === 'darwin' ? 'cmd+shift+j' : 'ctrl+j') +
+                    '. Save: modifier+s. File manager: modifier+f searches by name, return opens the selected item on Linux or Windows. Use Trash only on explicit request.',
+                },
               },
-            },
-            ['key'],
-          )
-        : item.parameters,
-    async run(args, stop) {
-      return tool(item.name).run(args, stop)
-    },
-    // Frame capture is only exposed when the operator enabled vision.
-    ...(item.name === 'desktop_screenshot' ? { approval: () => 'Fensterbild' } : {}),
-  }))
+              ['key'],
+            )
+          : item.parameters,
+      async run(args, stop) {
+        return tool(item.name).run(args, stop)
+      },
+      // Frame capture is only exposed when the operator enabled vision.
+      ...(item.name === 'desktop_screenshot' ? { approval: () => 'Fensterbild' } : {}),
+    }),
+  )
   return { tools: [...route, ...forwarded], close }
 }

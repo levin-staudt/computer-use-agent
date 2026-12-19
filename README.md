@@ -16,7 +16,7 @@ glide "Öffne bitte den Taschenrechner."
 glide --json --model auto --language en "Show me my shopping list."
 ```
 
-Der erste Auftrag funktioniert lokal ohne Schlüssel. Für geplante Aufträge liest die CLI `DEEPSEEK_API_KEY` aus der Umgebung. `--json` schreibt pro Zeile ein Ereignis. `--guide` liefert Hinweise und Positionsdaten, `--vision` aktiviert Fensterbilder mit Flash. Die CLI beendet sich nach einem Auftrag. Bei Terminalfokus stoppen Esc oder Strg+C den Lauf. Von außen sind SIGINT und SIGTERM möglich. Der globale Not-Aus, Mausübernahme, Overlay, Sprache und der verschlüsselte Schlüsselspeicher gehören zur App. Der native Treiber benötigt eine zugängliche grafische Sitzung und die jeweiligen Betriebssystemrechte. In Boat wurde Linux mit X11 getestet.
+Der erste Auftrag funktioniert lokal ohne Schlüssel. Für geplante Aufträge liest die CLI `DEEPSEEK_API_KEY` aus der Umgebung. `--json` schreibt pro Zeile ein Ereignis. `--vision` aktiviert Fensterbilder mit Flash. Die CLI beendet sich nach einem Auftrag. Bei Terminalfokus stoppen Esc oder Strg+C den Lauf. Von außen sind SIGINT und SIGTERM möglich. Der globale Not-Aus, Mausübernahme, Overlay, Sprache und der verschlüsselte Schlüsselspeicher gehören zur App. Der native Treiber benötigt eine zugängliche grafische Sitzung und die jeweiligen Betriebssystemrechte. In Boat wurde Linux mit X11 getestet.
 
 ## App starten
 
@@ -41,11 +41,10 @@ Glide speichert pro Chat die letzten 100 Aufträge mit Antworten, Zeit, Modell, 
 
 Die Anzeige in USD schätzt die DeepSeek-Kosten anhand der gemeldeten Ein- und Ausgabetokens, Cache-Treffer und [Tarife](https://api-docs.deepseek.com/quick_start/pricing/) bei Anfragebeginn. Die Hauptzeiten gelten werktags von 01–04 und 06–10 Uhr UTC. Chinesische Feiertage und individuelle Rabatte bleiben unberücksichtigt. Für Entscheidungen übernimmt Glide die [vom Gateway gemeldeten Kosten](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions). Spracherkennung ist ausgenommen. „≥“ bezeichnet einen unvollständigen Schätzwert, etwa nach einem Abbruch. „Unbekannt“ bedeutet, dass für den Auftrag keine verwertbare Summe vorliegt. Rein lokale Aufträge haben keine Modellkosten.
 
-## Live und Führung
+## Live und Computersteuerung
 
 - Einfach das Ziel nennen. Glide erkennt sichtbare Fenster, kann zwischen ihnen wechseln und eine Auswahl gängiger grafischer Programme starten. Die Auswahl der Startprogramme ist je Betriebssystem in [desktop.ts](src/core/desktop.ts) definiert. Andere unterstützte Apps lassen sich bedienen, wenn sie geöffnet sind.
-- „Zeigen“ kann Fenster in den Vordergrund holen, lesen und Elemente markieren. Es tippt und klickt nicht. Das Overlay verschwindet nach zwölf Sekunden oder über „Markierung aus“.
-- „Ausführen“ arbeitet sofort und ohne Bestätigungsdialoge über die sichtbare Oberfläche. Folgeaufträge können sich auf frühere Ergebnisse und andere Apps beziehen. „Neuer Auftrag“ löscht den Gesprächskontext. Glide hält die letzten fünf Aufträge und kurze Ergebniszusammenfassungen im Speicher.
+- Glide arbeitet sofort und ohne Bestätigungsdialoge über die sichtbare Oberfläche. Folgeaufträge können sich auf frühere Ergebnisse und andere Apps beziehen. „Neuer Auftrag“ löscht den Gesprächskontext. Glide hält die letzten fünf Aufträge und kurze Ergebniszusammenfassungen im Speicher.
 - Push-to-Talk ist voreingestellt. Im fokussierten Glide-Fenster „Halten“ drücken oder ⌘D beziehungsweise Strg+D gedrückt halten. Beim Loslassen stoppt das Mikrofon. Erst dann geht die Aufnahme an [MAI-Transcribe 2.5 über Vercel](https://vercel.com/ai-gateway/models/microsoft/mai-transcribe-2.5). Der erkannte Auftrag startet automatisch. Escape, Fokusverlust, Ausblenden und das Zeitlimit von 45 Sekunden verwerfen die laufende Aufnahme. Bereits übertragene Daten können nicht zurückgerufen werden.
 - Unter dem Reglersymbol lässt sich für die aktuelle Sitzung Freisprechen einschalten. Erst „Live“ startet den kontinuierlichen Tonversand über Vercel an [Scribe v2 Realtime](https://vercel.com/ai-gateway/models/elevenlabs/scribe-v2-realtime). Sprechpausen lösen Aufträge aus. Auch andere Personen können Befehle auslösen. „Stumm“, Ausblenden oder fünf Minuten beenden den Stream. Der separate Mikrofonknopf bleibt ein lokales, editierbares Diktat. Nach dem Diktat wird der Whisper-Prozess freigegeben.
 - Im Freisprechmodus unterbricht neue Sprache einen laufenden Auftrag beim ersten erkannten Textfragment. Auch Tippen im Eingabefeld unterbricht ihn. Bereits ausgelöste Aktionen können noch wirksam werden. „Stopp“ als eigenständige Äußerung beendet im Live-Modus auch das Zuhören. Für sofortigen Abbruch die Stopptaste oder das globale Kürzel verwenden.
@@ -53,11 +52,19 @@ Die Anzeige in USD schätzt die DeepSeek-Kosten anhand der gemeldeten Ein- und A
 - Wenn du die Maus zwischen Aktionen bewegst, stoppt Glide. Während einer laufenden Eingabe kann Glide eigene Cursorbewegungen nicht sicher von menschlichen unterscheiden. Verwende dann Esc.
 - DeepSeek und Gateway-Nutzung können Kosten verursachen. Die Sprachverbindung wird nach gestreamter Zeit abgerechnet. Aktiviere sie nur in einer geeigneten Testumgebung.
 
+## So prüft Glide das Ergebnis
+
+Bei einfachen Aufträgen wie „Öffne Google Chrome“ prüft Glide lokal, ob das richtige Programm im Vordergrund ist. Wenn das Fenster noch lädt, fragt es die Fensterliste mehrmals ab. Der Name eines Tabs reicht dafür nicht. Bei mehrteiligen Aufträgen wie „Öffne Chrome und suche nach Zugverbindungen“ bestätigt das Öffnen allein den Auftrag nicht.
+
+Wenn die Bedienungshilfen kein passendes Fenster liefern, kann Glide bei einfachen Öffnungsaufträgen zusätzlich die aktive App prüfen. Auf macOS liest eine feste, lokale Abfrage in AppKit und CoreGraphics die App-Kennung und prüft, wem das sichtbare Vordergrundfenster gehört. Unter Linux mit X11 prüft Glide über `xprop` das aktive Fenster und das Programm des zugehörigen Prozesses. Diese Prüfung erteilt keine Berechtigung für weitere Eingaben. Windows und Wayland nutzen die Fensterliste der Bedienungshilfen.
+
+„Nicht bestätigt“ bedeutet, dass Glide den Erfolg nicht sicher erkennen konnte. Die Aktion kann bereits erfolgt sein. Prüfe vor einem erneuten Versuch den sichtbaren Zustand. „Fehlgeschlagen“ bezeichnet einen konkreten Fehler. Bei einer abgelehnten Sicherheitsprüfung wird die betreffende Eingabe nicht gesendet.
+
 ## Ausprobieren
 
 1. Zum Beispiel „Schreib mir eine Textdatei mit der Einkaufsliste Milch, Brot und Kaffee.“
 2. Anschließend „Zeig mir die Datei im Dateimanager.“
-3. Im Modus „Zeigen“ etwa „Wo ändere ich hier die Schriftgröße?“
+3. Für einen neuen Auftrag etwa „Kannst du mir mal Chrome öffnen?“
 4. Über das Mikrofon bis zu 29 Sekunden auf Deutsch oder Englisch diktieren. Ein zweiter Klick beendet die Aufnahme. Whisper Tiny verarbeitet den Ton lokal und lädt beim ersten Mal die Modellgewichte von Hugging Face. Text prüfen und mit Enter absenden. Umschalt+Enter erzeugt eine neue Zeile.
 
 ### Fenster und Stopp
@@ -69,7 +76,7 @@ Die Anzeige in USD schätzt die DeepSeek-Kosten anhand der gemeldeten Ein- und A
 
 ## Scrollen und Drag & Drop
 
-Im Modus **Ausführen** kann Glide einen bestimmten Bereich vertikal oder horizontal scrollen. Ein Beispiel ist „Suche auf der Webseite nach den Versandbedingungen“. Für „Verschiebe die Karte ins Archiv“ müssen Quelle und Ziel im selben aktiven Fenster sichtbar sein. Ein Drag zwischen Anwendungen und automatisches Scrollen während eines Drags sind noch nicht unterstützt.
+Glide kann einen bestimmten Bereich vertikal oder horizontal scrollen. Ein Beispiel ist „Suche auf der Webseite nach den Versandbedingungen“. Für „Verschiebe die Karte ins Archiv“ müssen Quelle und Ziel im selben aktiven Fenster sichtbar sein. Ein Drag zwischen Anwendungen und automatisches Scrollen während eines Drags sind noch nicht unterstützt.
 
 - `desktop_scroll` nutzt eine aktuelle Elementreferenz oder eine Position im explizit angeforderten Fensterbild. Pro Achse sind bis zu 24 Mausradzeilen möglich. Positive Werte gehen nach rechts und unten.
 - `desktop_drag` zieht zwischen zwei aktuellen Elementreferenzen. `desktop_visual_drag` verwendet zwei Punkte im selben geprüften Fensterbild. Die Achsen reichen von 0 bis 999. Die Dauer der Bewegung liegt zwischen 150 und 2.000 ms, standardmäßig 450 ms.
@@ -84,7 +91,7 @@ Die App und das Terminal verwenden die [gemeinsame CLI-Laufzeit](src/cli/runtime
 1. Der [Client](src/brain/client.ts) kontrolliert Fenster, Modus, Eingabe, Not-Aus und die Freigabe von Bildern. Die Transkription bleibt beim Client. Die Planung beginnt mit dem fertigen Auftrag.
 2. Der [Planungsprozess](src/brain/server.ts) übernimmt Modellstream, Aktionsprüfung und Erfolgsprüfung. Er läuft nur während eines Modellauftrags und benötigt dabei zusätzlichen Arbeitsspeicher. Schlüssel und Sitzungstoken gelangen über die private Prozessverbindung zum Planer.
 3. Pro Auftrag verbindet sich der Client einmal mit `127.0.0.1` auf einem dynamischen Port unter `/v1/session`. Die Verbindung benötigt einen zufälligen Token. Der Server beendet das Lauschen nach dem Verbindungsaufbau. [Nachrichten](src/brain/protocol.ts) tragen eine Sitzungskennung und laufende Nummern. Geänderte Vorschaubilder gehen als binäre JPEGs an den Planer. Bei Fehlern gibt es keine automatische Wiederholung der Eingabe.
-4. Eine Aktion erhält eine Rückmeldung vom Client. Nach einer Eingabe liest Glide den Zustand neu aus. Die lokale Prüfung verhindert im Modus „Zeigen“ aktive Gesten auch dann, wenn der Planer sie anfordert.
+4. Eine Aktion erhält eine Rückmeldung vom Client. Nach einer Eingabe liest Glide den Zustand neu aus. Bleibt die Ansicht unverändert, wartet Glide kurz und prüft erneut, ohne die Eingabe zu wiederholen. Betriebssystem und Tastenkürzel stehen bei jedem Modellaufruf im Kontext.
 
 Der [lokale Router](src/cli/routing.ts) verarbeitet nur vollständige, eindeutige Öffnungsaufträge. Er prüft die beobachtete App und den Fokus. Weitere Aufträge laufen über DeepSeek. Der [Stream-Leser](src/core/stream.ts) setzt Fragmente zusammen. Ein validierter erster Fensterwechsel, App-Start oder eine unabhängig geprüfte Aktion per Accessibility (Klick oder Scrollen) darf während der laufenden Antwort beginnen. Bei einem Verbindungsabbruch wird eine bereits gestartete Aktion nie automatisch wiederholt. Koordinatenklicks und Texteingaben warten auf den abgeschlossenen Aufruf. Nach Eingaben sind vorherige Referenzen ungültig. Eine Aktion ohne sichtbare Wirkung gilt weiterhin als ungeprüft.
 
