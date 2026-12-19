@@ -1,15 +1,17 @@
+import { usesGateway, type PlannerModel } from '../core/models'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Unverified } from '../core/observation'
-import type { DeepSeekModel, Reasoning, Step, Tool } from '../core/types'
+import type { Reasoning, Step, Tool } from '../core/types'
 
-export type Choice = DeepSeekModel | 'auto'
+export type Choice = PlannerModel | 'auto'
 
 export function route(choice: Choice, reasoning: Reasoning, vision: boolean, task: string) {
+  if (usesGateway(choice) && choice !== 'auto') return { model: choice, reasoning }
   const simple =
     /^(?:scroll (?:up|down)|scrolle? (?:nach )?(?:oben|unten)|(?:next|previous|nächster|vorheriger) tab|(?:open|öffne|starte|launch) [\p{L}\d.-]+)[.!]?$/iu.test(
       task.trim(),
     )
-  const model: DeepSeekModel =
+  const model: PlannerModel =
     vision || (choice === 'auto' && simple)
       ? 'deepseek-flash'
       : choice === 'auto'

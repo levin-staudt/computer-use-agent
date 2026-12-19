@@ -451,3 +451,29 @@ test('visual input works with a fresh explicit screenshot using only the planner
   assert.deepEqual(log, ['click', 'snapshot'])
   assert.equal(bodies.length, 3)
 })
+
+test('Haiku uses the Gateway endpoint, effort and credentials, never the DeepSeek protocol', async () => {
+  let calls = 0
+  const result = await runAgent({
+    task: 'Was ist zwei mal vier?',
+    key: 'gateway-test-key',
+    signal: new AbortController().signal,
+    model: 'anthropic/claude-haiku-5.5',
+    reasoning: 'high',
+    emit() {},
+    tools: [],
+    approve: async () => false,
+    transport: async (url, init) => {
+      calls++
+      assert.equal(url, 'https://ai-gateway.vercel.sh/v1/chat/completions')
+      assert.equal(new Headers(init!.headers).get('authorization'), 'Bearer gateway-test-key')
+      const body = JSON.parse(String(init!.body))
+      assert.equal(body.model, 'anthropic/claude-haiku-5.5')
+      assert.equal(body.reasoning.effort, 'high')
+      assert.equal(body.thinking, undefined)
+      return Response.json({choices:[{message:{content:'ANTWORT: 8'},finish_reason:'stop'}]})
+    },
+  })
+  assert.equal(result, '8')
+  assert.equal(calls, 1)
+})

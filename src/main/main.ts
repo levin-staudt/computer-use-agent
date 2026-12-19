@@ -123,7 +123,7 @@ async function start(input: unknown): Promise<Result> {
       }
     }
     result = await engine.run(input, controller.signal, {
-      key: () => getKey(),
+      key: (gateway) => getKey(gateway),
       progress(event) {
         if (event.engine) model = event.engine
         progress(event)

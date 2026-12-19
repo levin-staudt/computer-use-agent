@@ -1,3 +1,4 @@
+import { modelLabels } from '../core/models'
 import { useEffect, useState } from 'react'
 import { ChevronRight, MessageSquare, Trash2 } from 'lucide-react'
 import type { History } from '../main/archive'
@@ -144,11 +145,7 @@ export function ChatHistory({
             <strong>
               {turn.model === 'local'
                 ? t('Lokal', 'Local')
-                : turn.model === 'deepseek-flash'
-                  ? 'DeepSeek Flash'
-                  : turn.model === 'deepseek-v4-pro'
-                    ? 'DeepSeek V4 Pro'
-                    : 'Glide'}
+                : turn.model ? modelLabels[turn.model] : 'Glide'}
             </strong>
             <span className="grow" />
             {turn.status !== 'done' && (

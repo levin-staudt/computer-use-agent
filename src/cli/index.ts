@@ -17,7 +17,7 @@ async function main() {
   const task = positionals.join(' ').trim()
   if (values.help || !task) {
     console.log(
-      'glide [--json] [--vision] [--language de|en] [--model auto|deepseek-flash|deepseek-v4-pro] [--reasoning off|low|high|max] "Task"\nRequires a visible desktop. Set DEEPSEEK_API_KEY for planned tasks. Ctrl+C or Escape in this terminal stops the run.',
+      'glide [--json] [--vision] [--language de|en] [--model auto|deepseek-flash|deepseek-v4-pro|anthropic/claude-haiku-5.5] [--reasoning off|low|high|max] "Task"\nRequires a visible desktop. Set DEEPSEEK_API_KEY for DeepSeek or AI_GATEWAY_API_KEY for Gateway models. Ctrl+C or Escape in this terminal stops the run.',
     )
     return values.help ? 0 : 2
   }
@@ -45,7 +45,7 @@ async function main() {
       },
       controller.signal,
       {
-        key: async () => process.env.DEEPSEEK_API_KEY?.trim() ?? '',
+        key: async (gateway) => (gateway ? process.env.AI_GATEWAY_API_KEY : process.env.DEEPSEEK_API_KEY)?.trim() ?? '',
         progress: ({ entry, engine, reasoning }) =>
           output({ type: 'progress', ...entry, engine, reasoning }, localize(entry.text, lang)),
       },

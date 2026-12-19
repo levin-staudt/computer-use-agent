@@ -1,3 +1,4 @@
+import { usesGateway } from './models'
 import { desktopContext } from './platform'
 import { readCompletion, type StreamCall } from './stream'
 import { Unverified, windowState } from './observation'
@@ -103,13 +104,23 @@ async function complete(
 ) {
   const { signal, key, tools, emit } = options
   const effort = options.reasoning === 'off' ? undefined : options.reasoning
+  const gateway = usesGateway(options.model ?? 'auto')
+  const endpoint = gateway ? 'https://ai-gateway.vercel.sh/v1/chat/completions' : 'https://api.deepseek.com/chat/completions'
   const body = JSON.stringify({
     model: options.model ?? 'deepseek-flash',
-    thinking: { type: effort ? 'enabled' : 'disabled' },
-    reasoning_effort: effort,
     max_tokens: 4096,
-    stream: true,
-    stream_options: { include_usage: true },
+    ...(gateway
+      ? {
+          // A complete Gateway response keeps tool arguments and usage together.
+          stream: false,
+          reasoning: effort ? { effort, exclude: true } : { enabled: false },
+        }
+      : {
+          thinking: { type: effort ? 'enabled' : 'disabled' },
+          reasoning_effort: effort,
+          stream: true,
+          stream_options: { include_usage: true },
+        }),
     messages,
     tools: tools.length
       ? tools.map(({ name, description, parameters }) => ({
@@ -126,7 +137,7 @@ async function complete(
     options.onInferenceStart?.()
     const sample: InferenceSample = { durationMs: 0, requestBytes: Buffer.byteLength(body) }
     try {
-      const response = await (options.transport ?? fetch)('https://api.deepseek.com/chat/completions', {
+      const response = await (options.transport ?? fetch)(endpoint, {
         method: 'POST',
         redirect: 'error',
         body,
@@ -175,6 +186,16 @@ async function complete(
     } catch (error) {
       signal.throwIfAborted()
       if (dispatched) throw new Error('Verbindung nach Aktionsstart unterbrochen. Zustand prüfen.')
+      if (gateway) {
+        if (timeout.aborted) throw new Error('Vercel AI Gateway hat nicht rechtzeitig geantwortet.')
+        if (error instanceof TypeError && attempt) throw new Error('Vercel AI Gateway ist nicht erreichbar.')
+        if (!(error instanceof TypeError)) {
+          if (error instanceof SyntaxError) throw new Error('Ungültige Antwort vom Vercel AI Gateway.')
+          if (error instanceof Error && error.message.includes('DeepSeek'))
+            throw new Error(error.message.replace('DeepSeek', 'Vercel AI Gateway'))
+          throw error
+        }
+      }
       if (timeout.aborted) throw new Error('DeepSeek hat nicht rechtzeitig geantwortet.')
       if (error instanceof SyntaxError) throw new Error('Unlesbare Antwort von DeepSeek.')
       if (!(error instanceof TypeError)) throw error
@@ -184,7 +205,7 @@ async function complete(
       options.onInference?.(sample)
     }
     // Only the inference request is retried. Never replay a local action.
-    emit({ kind: 'warning', text: 'DeepSeek ist ausgelastet oder offline. Neuer Versuch …' })
+    emit({ kind: 'warning', text: gateway ? 'Vercel AI Gateway ist ausgelastet oder offline. Neuer Versuch …' : 'DeepSeek ist ausgelastet oder offline. Neuer Versuch …' })
     await delay(options.retryDelayMs ?? 1000, undefined, { signal })
   }
 }
@@ -219,7 +240,7 @@ async function perform(tool: Tool, args: Args, options: AgentOptions): Promise<T
 
 export async function runAgent(options: AgentOptions): Promise<string> {
   const { key, task, tools, signal, emit } = options
-  if (!key.trim()) throw new Error('DeepSeek-API-Schlüssel fehlt.')
+  if (!key.trim()) throw new Error(usesGateway(options.model ?? 'auto') ? 'Vercel AI Gateway-Schlüssel fehlt.' : 'DeepSeek-API-Schlüssel fehlt.')
   if (!task.trim()) throw new Error('Bitte gib einen Auftrag ein.')
   const messages: Message[] = [
     { role: 'system', content: instructions(options.language) },
@@ -337,7 +358,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
     // Thinking with tools requires replay on every turn, including verification prompts.
     // Keep this opaque field only in the transient API messages for this run.
     const reasoning =
-      tools.length && options.reasoning && options.reasoning !== 'off'
+      !usesGateway(options.model ?? 'auto') && tools.length && options.reasoning && options.reasoning !== 'off'
         ? response.reasoning_content
         : undefined
     if (!requests.length) {

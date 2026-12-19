@@ -1,3 +1,4 @@
+import { haiku, type PlannerModel } from './models'
 import { z } from 'zod'
 import type { DeepSeekModel, InferenceSample } from './types'
 
@@ -52,10 +53,16 @@ export class Meter {
     this.cost.missing++
     this.publish?.(this.total())
   }
-  inference(model: DeepSeekModel, usage: Usage | undefined, started: number) {
+  inference(model: PlannerModel, usage: Usage | undefined, started: number) {
     if (!usage) return
     this.cost.tokens += usage.prompt + usage.completion
-    if (usage.cached !== null || !usage.prompt) {
+    if (model === haiku) {
+      // Gateway estimate in USD per million tokens, including the long-context tier.
+      const cached = usage.cached ?? 0
+      this.cost.usd += ((usage.prompt - cached) * 0.1 + cached * 0.01 + usage.completion * 0.5) *
+        (usage.prompt > 100000 ? 5 : 1) / 1e6
+      this.cost.missing--
+    } else if (usage.cached !== null || !usage.prompt) {
       this.cost.usd += deepSeekUsd(model, usage, started)
       this.cost.missing--
     }

@@ -1,3 +1,4 @@
+import { plannerModels, usesGateway } from '../core/models'
 import { Unverified } from '../core/observation'
 import { z } from 'zod'
 import { plan } from '../brain/client'
@@ -11,7 +12,7 @@ import { instantOpen, instantTarget, route } from './routing'
 export const request = z.strictObject({
   language: z.enum(['de', 'en']).default('de'),
   task: z.string().trim().min(1).max(4000),
-  model: z.enum(['auto', 'deepseek-v4-pro', 'deepseek-flash']),
+  model: z.enum(['auto', ...plannerModels]),
   reasoning: z.enum(['off', 'low', 'high', 'max']),
   vision: z.boolean(),
   followUp: z.boolean(),
@@ -19,7 +20,7 @@ export const request = z.strictObject({
 
 interface Host {
   cost?(cost: import('../core/cost').Cost): void
-  key(): Promise<string>
+  key(gateway: boolean): Promise<string>
   progress(event: Progress): void
   beforeInput?(bounds: InputBounds): (() => void) | void
   ready?(): void
@@ -112,9 +113,10 @@ export class Glide {
           language === 'en' ? name + ' is open and in front.' : name + ' ist geöffnet und im Vordergrund.'
       } else {
         routeEvent(false)
-        const key = await host.key()
+        const gateway = usesGateway(model)
+        const key = await host.key(gateway)
         signal.throwIfAborted()
-        if (!key) throw Error('DeepSeek-API-Schlüssel fehlt.')
+        if (!key) throw Error(gateway ? 'Vercel AI Gateway-Schlüssel fehlt.' : 'DeepSeek-API-Schlüssel fehlt.')
         message = await plan({
           cost: host.cost,
           key,

@@ -1,3 +1,4 @@
+import { haiku, modelLabels as models, plannerModels, usesGateway, type PlannerModel } from '../core/models'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -32,14 +33,9 @@ import { Turns, voiceCommand } from './turns'
 import { useVoice } from './voice'
 import type { Settings as Preferences, Entry, Result, Progress } from '../shared'
 
-import type { DeepSeekModel, Reasoning } from '../core/types'
+import type { Reasoning } from '../core/types'
 
 const api = window.glide
-const models = {
-  auto: 'DeepSeek Auto',
-  'deepseek-v4-pro': 'DeepSeek V4 Pro',
-  'deepseek-flash': 'DeepSeek Flash',
-} as const
 const levels = ['off', 'low', 'high', 'max'] as const
 const turns = new Turns(api)
 document.documentElement.style.setProperty('--height', window.screen.availHeight + 'px')
@@ -70,9 +66,9 @@ function App() {
   const [selected, select] = useState<string>()
   const [key, setKey] = useState('')
   const [gatewayInput, enterGateway] = useState('')
-  const [model, setModel] = useState<DeepSeekModel | 'auto'>(() => {
+  const [model, setModel] = useState<PlannerModel | 'auto'>(() => {
     const saved = localStorage.getItem('glide.model')
-    return saved === 'deepseek-flash' || saved === 'deepseek-v4-pro' ? saved : 'auto'
+    return plannerModels.find((id) => id === saved) ?? 'auto'
   })
   const [reasoning, setReasoning] = useState<Reasoning>(
     () => levels.find((level) => level === localStorage.getItem('glide.reasoning')) ?? 'low',
@@ -81,8 +77,10 @@ function App() {
   const [used, setUsed] = useState<Pick<Progress, 'engine' | 'reasoning'>>()
   const levelName = { off: t('Aus', 'Off'), low: t('Niedrig', 'Low'), high: t('Hoch', 'High'), max: 'Max' }
   const [vision, setVision] = useState(false)
+  const gatewayModel = usesGateway(model)
+  const hasPlanner = gatewayModel ? settings?.gateway : settings?.hasKey
   const modelLabel =
-    models[vision ? 'deepseek-flash' : model] +
+    models[vision && !gatewayModel ? 'deepseek-flash' : model] +
     ' · ' +
     levelName[vision && model === 'auto' ? 'off' : reasoning]
   const lastModel =
@@ -127,7 +125,7 @@ function App() {
   const push = usePush(spoken, warn)
   function press(source: 'pointer' | 'key' | 'space') {
     if (handsFree || dictating || panel !== 'home' || push.active) return
-    if (!settings?.gateway || !settings.hasKey) {
+    if (!settings?.gateway || !hasPlanner) {
       change('config')
       return
     }
@@ -154,7 +152,7 @@ function App() {
       live.close()
       return
     }
-    if (!settings?.gateway || !settings.hasKey) {
+    if (!settings?.gateway || !hasPlanner) {
       if (running) warn('Gateway-Schlüssel fehlt. Öffne nach dem Auftrag die Einstellungen.')
       else change('config')
       return
@@ -180,7 +178,8 @@ function App() {
   useEffect(() => {
     void api.settings().then((info) => {
       configure(info)
-      if (!info.hasKey) open('config')
+      if (!info.hasKey && !info.gateway) open('config')
+      else if (!info.hasKey && info.gateway && !usesGateway(model)) setModel(haiku)
     })
     const unsubscribe = api.onProgress((e) => {
       if (!busy.current) return
@@ -243,7 +242,7 @@ function App() {
   async function submit(spoken?: string) {
     const text = (spoken ?? task).trim()
     if ((!spoken && push.active) || !text || voice.mode !== 'idle') return
-    if (!settings?.hasKey) {
+    if (!hasPlanner) {
       change('config')
       return
     }
@@ -351,8 +350,8 @@ function App() {
         <p>
           {gateway
             ? t(
-                'Halten und sprechen. Beim Loslassen transkribiert MAI 2.5 über Vercel und Glide startet den Auftrag. Freisprechen nutzt ElevenLabs.',
-                'Hold to talk. On release MAI 2.5 transcribes via Vercel and Glide starts the task. Hands-free uses ElevenLabs.',
+                'Für Haiku, Push-to-Talk und Freisprechen. Bei Haiku gehen Aufträge und freigegebene Fensterinhalte über Vercel an das Modell.',
+                'For Haiku, push-to-talk and hands-free. Haiku receives tasks and shared window content through Vercel.',
               )
             : t(
                 'DeepSeek erhält Aufträge, sichtbare App-Namen und Inhalte der verwendeten Fenster. Glide führt Aktionen ohne Rückfrage aus.',
@@ -531,7 +530,7 @@ function App() {
                 <div className="segment">
                   {(Object.keys(models) as (keyof typeof models)[]).map((id) => (
                     <button key={id} data-model={id} aria-pressed={model === id} onClick={() => setModel(id)}>
-                      {id === 'auto' ? 'Auto' : id === 'deepseek-v4-pro' ? 'V4 Pro' : 'Flash'}
+                      {id === 'auto' ? 'Auto' : id === 'deepseek-v4-pro' ? 'V4 Pro' : id === haiku ? 'Haiku 5.5' : 'Flash'}
                     </button>
                   ))}
                 </div>
@@ -553,8 +552,8 @@ function App() {
               </div>
               <p>
                 {t(
-                  'Auto nutzt Flash für kurze Befehle und Pro für komplexe Ziele. Fensterbilder erfordern Flash.',
-                  'Auto uses Flash for short commands and Pro for complex tasks. Window images require Flash.',
+                  'Auto wählt Flash oder Pro. Haiku nutzt deinen Vercel AI Gateway-Schlüssel und unterstützt Fensterbilder.',
+                  'Auto selects Flash or Pro. Haiku uses your Vercel AI Gateway key and supports window images.',
                 )}
               </p>
             </div>
@@ -802,8 +801,8 @@ function App() {
                   onChange={(e) => setVision(e.target.checked)}
                 />
                 {t(
-                  'Fensterbilder an Flash senden und Bildklicks erlauben',
-                  'Share window images with Flash and allow visual clicks',
+                  'Fensterbilder teilen und visuelle Klicks erlauben',
+                  'Share window images and allow visual clicks',
                 )}
               </label>
             </div>

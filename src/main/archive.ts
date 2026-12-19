@@ -1,3 +1,4 @@
+import { plannerModels } from '../core/models'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { addCost, costSchema } from '../core/cost'
@@ -10,7 +11,7 @@ const turn = z.strictObject({
   status: z.enum(['done', 'error', 'stopped', 'unverified']),
   at: z.int().nonnegative(),
   ms: z.number().nonnegative(),
-  model: z.enum(['local', 'deepseek-v4-pro', 'deepseek-flash']).optional(),
+  model: z.enum(['local', ...plannerModels]).optional(),
   cost: storedCost,
 })
 const chat = z.strictObject({

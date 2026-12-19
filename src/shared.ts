@@ -1,7 +1,8 @@
+import type { PlannerModel } from './core/models'
 import type { History } from './main/archive'
 import type { Cost } from './core/cost'
 import type { Language } from './i18n'
-import type { Step, DeepSeekModel, Reasoning } from './core/types'
+import type { Step, Reasoning } from './core/types'
 
 export type Entry = Step & { ms: number }
 export type LiveEvent = { kind: 'partial' | 'final' | 'error'; text: string }
@@ -17,12 +18,12 @@ export interface Settings {
 export interface Request {
   language?: Language
   task: string
-  model: DeepSeekModel | 'auto'
+  model: PlannerModel | 'auto'
   reasoning: Reasoning
   followUp: boolean
   vision: boolean
 }
-export type Progress = { entry: Entry; engine?: 'local' | DeepSeekModel; reasoning?: Reasoning }
+export type Progress = { entry: Entry; engine?: 'local' | PlannerModel; reasoning?: Reasoning }
 export interface Result {
   chat?: { id: string; cost: Cost; temporary: boolean }
   status: 'done' | 'error' | 'stopped' | 'unverified'
