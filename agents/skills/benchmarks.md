@@ -52,6 +52,8 @@ sh scripts/boat-desktop.sh npm run bench:native -- --computer --iterations 1
 - Keep the mock planner restricted to public observations. Extend the hidden oracle and inject one fault at a time. Include a negative control that fools a naive evaluator. Bump the protocol in `bench/benchmark.ts` when task semantics or counting rules change.
 - A scripted run measures the implementation. A live run measures a provider on a simulated UI. A native run measures real foreground delivery. Never combine these populations.
 
-## Automatic window previews
+## Window observations
 
-Run `sh scripts/boat-desktop.sh npm run test:frames` in Boat. Electron decodes synthetic window PNGs, runs the production observer and reports the names and total JPEG bytes of forwarded previews. No screen, network or credentials are used. Compare the same sequence and Electron version. JPEG payload size alone does not measure model charges, CPU or end-to-end latency.
+Run `sh scripts/boat-desktop.sh npm run test:frames` in Boat. Electron decodes synthetic window PNGs, runs the production change detector, verifies a detail crop and reports the names and JPEG bytes of frames classified as changed. No screen, network or credentials are used. Compare the same sequence and Electron version. JPEG payload size alone does not measure model charges, CPU or end-to-end latency.
+
+For an explicitly authorized **paid** DeepSeek run, use `sh scripts/boat-desktop.sh npm run bench:visual` on a disposable Linux desktop without personal windows. Requires GTK 3, python3-gi, python3-cairo and a provisioned Glide vault. The GTK target draws a randomized reply as pixels only. The test checks the number of submissions, day, time and visual evidence in the shared command engine. It prints a JSON summary including estimated cost. A missing or ambiguous foreground window fails before model use. Report any retries separately.

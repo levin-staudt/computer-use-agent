@@ -53,6 +53,12 @@ const english: Record<string, string> = {
   'Ergebnis auswerten': 'Checking the result',
   'Fenster beobachten': 'Waiting for the window to change',
   'Fenster auslesen': 'Reading the window',
+  'Bildbereich vergrößern': 'Magnifying an image region',
+  'Fensterbild zur Prüfung verwenden': 'Checking the window image',
+  'Fensterbild ist veraltet oder der Ausschnitt liegt außerhalb des Fensters.':
+    'The image is outdated or the crop is outside this window.',
+  'Das Fenster hat sich verändert. Bitte erneut einlesen.': 'The window changed. Read it again.',
+  'Fensterbild nicht verfügbar.': 'Window image unavailable.',
   'Fensterbild auswerten': 'Reviewing the screenshot',
   'Element anklicken': 'Clicking the element',
   'Text eingeben': 'Typing text',

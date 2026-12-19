@@ -5,3 +5,5 @@ export function windowState(text: string) {
 
 // An uncertain outcome must never imply that replaying a side effect is safe.
 export class Unverified extends Error {}
+
+export class PartialResult extends Unverified {}

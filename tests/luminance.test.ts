@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { LuminanceGate, luminance } from '../src/main/luminance'
+import { LuminanceGate, luminance } from '../src/core/luminance'
 
 const plane = (value: number, width = 1000, height = 700) => ({
   width,

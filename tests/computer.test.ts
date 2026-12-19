@@ -79,25 +79,18 @@ test('computer-wide tasks isolate same-app windows and invalidate refs across ap
   await assert.rejects(run('windows'))
 })
 
-test('passive previews stay bound to the focused window and expire even when switching fails', async () => {
-  const views: { capture: (s: AbortSignal) => Promise<string>; lifetime: AbortSignal }[] = []
-  const { computer, run, calls, wins } = await setup((_, capture, lifetime) =>
-    views.push({ capture, lifetime }),
-  )
+test('image access stays bound to the focused window and expires even when switching fails', async () => {
+  const { computer, run, calls, wins } = await setup()
   await run('switch', { window: 'w1' })
-  const first = views[0]
-  assert.match(await first.capture(signal), /^data:image\/png;base64,/)
-  assert.deepEqual(calls.at(-1)?.slice(0, 3), ['screenshot', '--window-id', 'a'])
+  assert.match((await run('screenshot')).image!, /^data:image\/png;base64,/)
+  assert.deepEqual(calls.at(-2)?.slice(0, 3), ['screenshot', '--window-id', 'a'])
   wins[0].is_focused = false
-  await assert.rejects(first.capture(signal), /Vordergrund/)
+  await assert.rejects(run('screenshot'), /Vordergrund/)
   assert.equal(calls.filter((c) => c[0] === 'focus-window').length, 1)
   await run('switch', { window: 'w2' })
-  assert.equal(first.lifetime.aborted, true)
-  await assert.rejects(first.capture(signal))
   wins[2].pid++
   await assert.rejects(run('switch', { window: 'w3' }))
-  assert.equal(views[1].lifetime.aborted, true)
-  await assert.rejects(views[1].capture(signal))
+  await assert.rejects(run('screenshot'))
   assert.equal(calls.filter((c) => c[0] === 'screenshot').length, 1)
   await computer.close()
 })

@@ -4,7 +4,9 @@ export type Args = Record<string, unknown>
 // Only an app name and a handle from *this* turn may leave the desktop client.
 export type Continuation = { app: string; window?: string }
 export type WindowMemory = { app: string; identity?: string }
+export type Scene = { frame: string; image: string; changed: boolean }
 export interface ToolResult {
+  scene?: Scene
   text: string
   image?: string
   observed?: boolean
@@ -35,7 +37,6 @@ export interface AgentOptions {
   history?: { task: string; result: string }[]
   continuation?: Continuation
   initialWindow?: string
-  takeFrame?: () => string | undefined
   key: string
   task: string
   tools: Tool[]

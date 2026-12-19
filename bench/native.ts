@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { beginComputer, beginDesktop } from '../src/core/desktop'
 import { runCase } from './runner'
 
-function requestTool(name: string, args: Record<string, string>) {
+function requestTool(name: string, args: Record<string, unknown>) {
   const call = { id: name, type: 'function', function: { name, arguments: JSON.stringify(args) } }
   return Response.json({ choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [call] } }] })
 }
@@ -67,7 +67,10 @@ export async function nativeTrial(computer = false) {
                     .map((line) => JSON.parse(line))
                     .filter((row) => row[1] === name)
                   if (targets.length !== 1) throw Error('Testfenster nicht eindeutig.')
-                  return requestTool('desktop_switch', { window: targets[0][0] })
+                  return requestTool('desktop_switch', {
+                    window: targets[0][0],
+                    goals: [{ label: 'Confirm the test', kind: 'change' }],
+                  })
                 }
                 const ref = view.match(/^\["(@[^"]+:e\d+)","button","Test bestätigen"/m)?.[1]
                 if (!requested && ref) {
@@ -75,6 +78,8 @@ export async function nativeTrial(computer = false) {
                   return requestTool('desktop_click', { ref })
                 }
                 verified = requested && view.includes('Bestätigt')
+                if (verified && computer)
+                  return requestTool('task_check', { goal: 1, evidence: 'Bestätigt', answer: 'Bestätigt.' })
                 return Response.json({
                   choices: [
                     {

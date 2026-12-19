@@ -290,7 +290,8 @@ test('screenshot always scopes to the approved application window', async () => 
   const shot = tool('screenshot')
   assert.match(shot.approval!({})!, /TextEdit.*DeepSeek/)
   const result = await shot.run({}, signal)
-  assert.deepEqual(calls.at(-1)?.argv, ['screenshot', '--window-id', w.id])
+  assert.deepEqual(calls.at(-2)?.argv, ['screenshot', '--window-id', w.id])
+  assert.equal(calls.at(-1)?.argv[0], 'list-windows')
   assert.equal(result.image, 'data:image/png;base64,iVBORw0KGgo=')
 })
 

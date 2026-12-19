@@ -7,6 +7,7 @@ const observation = [
   'desktop_snapshot',
   'desktop_wait_for_change',
   'desktop_screenshot',
+  'desktop_inspect',
 ]
 const drive = new Set([
   ...observation,

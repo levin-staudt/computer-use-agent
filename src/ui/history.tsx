@@ -150,9 +150,11 @@ export function ChatHistory({
               <small className="caution">
                 {turn.status === 'stopped'
                   ? t('Gestoppt', 'Stopped')
-                  : turn.status === 'unverified'
-                    ? t('Nicht bestätigt', 'Unverified')
-                    : t('Fehler', 'Error')}
+                  : turn.status === 'partial'
+                    ? t('Teilweise erledigt', 'Partly completed')
+                    : turn.status === 'unverified'
+                      ? t('Nicht bestätigt', 'Unverified')
+                      : t('Fehler', 'Error')}
               </small>
             )}
             {price(turn.cost)}

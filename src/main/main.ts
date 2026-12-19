@@ -1,3 +1,4 @@
+import { electronFrames } from './frames'
 import { app, BrowserWindow, globalShortcut, ipcMain, screen, session } from 'electron'
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
@@ -11,7 +12,6 @@ import { checkInterface } from './smoke'
 import type { Language } from '../i18n'
 import type { Transcription } from './transcription'
 import { mouseMoved } from '../core/session'
-import { observeWindow } from './frames'
 import { desktopStatus } from '../core/desktop'
 import { encryptedChats, forgetKey, getKey, importKey, saveKey } from './vault'
 import type { Progress, Result, Settings } from '../shared'
@@ -131,7 +131,7 @@ async function start(input: unknown): Promise<Result> {
       cost(value) {
         cost = value
       },
-      observe: observeWindow,
+      frames: electronFrames,
       beforeInput(bounds) {
         driving = true
         const release = avoidance?.beforeAction(bounds)

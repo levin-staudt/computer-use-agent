@@ -243,18 +243,35 @@ test('temporary provider failure retries inference without repeating a write', a
 })
 
 test('follow up sends only recent window frame, no stale screenshots or model calls', async (t) => {
-  const { options, bodies } = setup(t, [[call('desktop_snapshot')], 'Gezeigt.'])
+  const { options, bodies } = setup(t, [[call('desktop_snapshot')], [call('desktop_snapshot')], 'Gezeigt.'])
   options.initialWindow = '@current:e1'
   options.history = [{ task: 'Find an element', result: 'Interrupted' }]
-  const images = ['data:image/jpeg;base64,QUJD', 'data:image/jpeg;base64,REVG']
-  options.takeFrame = () => images.shift()
-  options.tools = [tool('desktop_snapshot', async () => ({ text: 'observed', observed: true }))]
+  let i = 0
+  options.tools = [
+    tool(
+      'desktop_screenshot',
+      async () => {
+        throw Error('No extra capture')
+      },
+      () => 'image',
+    ),
+    tool('desktop_snapshot', async () => ({
+      text: 'observed',
+      observed: true,
+      scene: {
+        frame: 'f'.repeat(20),
+        image: 'data:image/jpeg;base64,' + ['QUJD', 'REVG'][i++],
+        changed: true,
+      },
+    })),
+  ]
   assert.equal(await runAgent(options), 'Gezeigt.')
   assert.doesNotMatch(bodies[0], /ZEIGEN/)
   assert.match(bodies[0], /Interrupted/)
-  assert.match(bodies[0], /QUJD/)
-  assert.doesNotMatch(bodies[1], /QUJD/)
-  assert.match(bodies[1], /REVG/)
+  assert.doesNotMatch(bodies[0], /image_url/)
+  assert.match(bodies[1], /QUJD/)
+  assert.doesNotMatch(bodies[2], /QUJD/)
+  assert.match(bodies[2], /REVG/)
 })
 
 test('a preloaded window cannot serve as verification of actions not taken', async (t) => {
@@ -394,7 +411,7 @@ test('verification sees a changed field beyond the first two thousand characters
 test('opening a website continues in the previous browser and can focus the address bar locally', async (t) => {
   const key = process.platform === 'darwin' ? 'cmd+l' : 'ctrl+l'
   const { options, bodies } = setup(t, [
-    [call('desktop_switch', { window: 'w3' })],
+    [call('desktop_switch', { window: 'w3', goals: [{ label: 'GitHub öffnen', kind: 'read' }] })],
     [call('desktop_press', { key })],
     'FEHLER: Testende',
   ])
@@ -471,9 +488,167 @@ test('Haiku uses the Gateway endpoint, effort and credentials, never the DeepSee
       assert.equal(body.model, 'anthropic/claude-haiku-5.5')
       assert.equal(body.reasoning.effort, 'high')
       assert.equal(body.thinking, undefined)
-      return Response.json({choices:[{message:{content:'ANTWORT: 8'},finish_reason:'stop'}]})
+      return Response.json({ choices: [{ message: { content: 'ANTWORT: 8' }, finish_reason: 'stop' }] })
     },
   })
   assert.equal(result, '8')
   assert.equal(calls, 1)
+})
+
+const chatGoals = [
+  { label: 'Frage senden', kind: 'send' },
+  { label: 'Abholzeit lesen', kind: 'read' },
+]
+const selectChat = () => call('desktop_switch', { window: 'w1', goals: chatGoals })
+const sentProof = () => call('task_check', { goal: 1, evidence: 'Wann ist mein Rad fertig?' })
+const draft = 'Browser\n["@old:e1","textfield","Nachricht","Wann ist mein Rad fertig?","TypeText"]'
+const sent = 'Browser\n[null,"statictext","Wann ist mein Rad fertig?",null]\n[null,"article","Antwort",null]'
+function chat(options: AgentOptions, after: string, vision = true) {
+  const actions: string[] = []
+  options.task = 'Frag die Werkstatt, wann mein Rad fertig ist, und sag mir die Abholzeit.'
+  options.approve = async () => true
+  options.tools = [
+    tool('desktop_windows', async () => ({ text: 'Visible windows' })),
+    tool('desktop_switch', async (args) => {
+      assert.deepEqual(args, { window: 'w1' })
+      return { text: draft, observed: true, selectedApp: 'Browser' }
+    }),
+    tool('desktop_press', async () => {
+      actions.push('send')
+      return { text: 'sent' }
+    }),
+    tool('desktop_snapshot', async () => ({ text: after, observed: true })),
+  ]
+  if (vision)
+    options.tools.push(
+      tool(
+        'desktop_screenshot',
+        async () => {
+          actions.push('capture')
+          return {
+            text: 'Browser · frame=' + 'a'.repeat(20),
+            image: 'data:image/png;base64,QUJD',
+            observed: true,
+          }
+        },
+        () => 'Bild',
+      ),
+    )
+  return actions
+}
+
+test('hybrid verifies send and answer separately and recovers read-only from missing text', async (t) => {
+  const { options, bodies, events } = setup(t, [
+    [selectChat()],
+    [call('desktop_press', { key: 'return' })],
+    [sentProof()],
+    'TEILERFOLG: Die Antwort ist nicht lesbar.',
+    [
+      call('task_check', {
+        goal: 2,
+        frame: 'a'.repeat(20),
+        evidence: 'Freitag ab 16:45',
+        answer: 'Freitag ab 16:45.',
+      }),
+    ],
+  ])
+  const actions = chat(options, sent)
+  assert.equal(await runAgent(options), 'Freitag ab 16:45.')
+  assert.deepEqual(actions, ['send', 'capture'])
+  assert.match(bodies.at(-1)!, /QUJD/)
+  assert.doesNotMatch(bodies.at(-1)!, /"name":"desktop_press","description"/)
+  assert.doesNotMatch(JSON.stringify(events), /QUJD/)
+})
+
+test('a visible response verifies without image transport or an extra inference', async (t) => {
+  const { options, bodies } = setup(t, [
+    [selectChat()],
+    [call('desktop_press', { key: 'return' })],
+    [sentProof()],
+    [call('task_check', { goal: 2, evidence: 'Freitag ab 16:45', answer: 'Freitag ab 16:45.' })],
+  ])
+  const actions = chat(options, sent + '\n[null,"statictext","Freitag ab 16:45",null]')
+  assert.equal(await runAgent(options), 'Freitag ab 16:45.')
+  assert.deepEqual(actions, ['send'])
+  assert.doesNotMatch(bodies.join(''), /image_url/)
+})
+
+test('no vision permission preserves the completed step and cannot replay a send', async (t) => {
+  const { options } = setup(t, [
+    [selectChat()],
+    [call('desktop_press', { key: 'return' })],
+    [sentProof()],
+    [call('desktop_press', { key: 'return' })],
+    'FEHLER: Antwort fehlt.',
+  ])
+  const actions = chat(options, sent, false)
+  await assert.rejects(runAgent(options), /Frage senden.*Abholzeit lesen/s)
+  assert.deepEqual(actions, ['send'])
+})
+
+test('multimodal planner receives the matching view, waits for a stable visual reply and avoids duplicate input', async (t) => {
+  const a = '1'.repeat(20),
+    b = '2'.repeat(20),
+    c = '3'.repeat(20)
+  const proof = () =>
+    call('task_check', {
+      goal: 2,
+      frame: c,
+      evidence: 'Abholbereit Mittwoch 17 Uhr',
+      answer: 'Mittwoch um 17 Uhr.',
+    })
+  const { options, bodies, events } = setup(t, [
+    [selectChat()],
+    [call('desktop_press', { key: 'return' })],
+    [sentProof()],
+    [call('desktop_wait_for_change')],
+    [proof()],
+    [call('desktop_wait_for_change')],
+    [call('desktop_inspect', { frame: c, x: 50, y: 50, width: 300, height: 200 })],
+    [proof()],
+  ])
+  const actions = chat(options, sent)
+  const state = (text: string, frame: string, pixels: string, changed = true) => ({
+    text,
+    observed: true,
+    scene: { frame, changed, image: 'data:image/jpeg;base64,' + pixels },
+  })
+  options.tools.find((t) => t.name === 'desktop_switch')!.run = async () => state(draft, a, 'QUJD')
+  options.tools.find((t) => t.name === 'desktop_snapshot')!.run = async () => state(sent, b, 'REVG')
+  let reads = 0
+  options.tools.push(
+    tool('desktop_wait_for_change', async () => state(sent, c, 'R0hJ', ++reads === 1)),
+    tool(
+      'desktop_inspect',
+      async () => ({ text: 'Detail', image: 'data:image/jpeg;base64,SktM', observed: true }),
+      () => 'Bild',
+    ),
+  )
+  assert.equal(await runAgent(options), 'Mittwoch um 17 Uhr.')
+  assert.deepEqual(actions, ['send'])
+  assert.match(bodies[1], /QUJD/)
+  assert.match(bodies[1], /textfield/)
+  assert.match(bodies[2], /REVG/)
+  assert.doesNotMatch(bodies[2], /QUJD/)
+  assert.equal(reads, 2)
+  assert.match(bodies.at(-1)!, /R0hJ/)
+  assert.match(bodies.at(-1)!, /SktM/)
+  assert.doesNotMatch(bodies.at(-1)!, /REVG/)
+  assert.doesNotMatch(JSON.stringify(events), /base64|SktM/)
+})
+
+test('a late image after stop cannot reach a planner or confirm a goal', async (t) => {
+  const { options, bodies, controller } = setup(t, [[selectChat()]])
+  chat(options, sent)
+  options.tools.find((t) => t.name === 'desktop_switch')!.run = async () => {
+    controller.abort()
+    return {
+      text: draft,
+      observed: true,
+      scene: { frame: 'f'.repeat(20), image: 'data:image/jpeg;base64,QUJD', changed: true },
+    }
+  }
+  await assert.rejects(runAgent(options), { name: 'AbortError' })
+  assert.equal(bodies.length, 1)
+  assert.doesNotMatch(bodies[0], /QUJD/)
 })

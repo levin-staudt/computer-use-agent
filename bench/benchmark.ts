@@ -91,7 +91,7 @@ export async function collect(options: Options, { key, resources, gatewayKey, na
     git,
     environment,
     options,
-    model: live ? options.model ?? 'deepseek-flash' : 'scripted',
+    model: live ? (options.model ?? 'deepseek-flash') : 'scripted',
     target: native ? (process.platform === 'linux' ? 'GTK' : 'AppKit') : 'synthetic-ui',
     protocol: 'form-natural-v2',
     summary,
@@ -169,8 +169,13 @@ export function liveOptions(args: string[]): Options {
   return { suite: values.speech ? 'speech' : 'live', iterations: Number(iterations), model, reasoning }
 }
 
-// Called only by the explicit --bench-live Electron entry point. The key stays in this process.
+// Called only by the explicit --bench-live Electron entry point.
 export async function benchLive(key: string, gatewayKey?: string) {
-  const options = liveOptions(process.argv.slice(process.argv.indexOf('--bench-live') + 1))
+  const args = process.argv.slice(process.argv.indexOf('--bench-live') + 1)
+  if (args.length === 1 && args[0] === '--visual-reply') {
+    const { visualReply } = await import('./visual-reply')
+    return visualReply(key)
+  }
+  const options = liveOptions(args)
   await save(await collect(options, { key, gatewayKey }))
 }

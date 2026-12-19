@@ -1,3 +1,4 @@
+import { WindowFrames, type FrameCodec } from './frames'
 import { dragPointer, nativePointer, type Point } from './pointer'
 import { createHash } from 'node:crypto'
 import type { taskPolicy } from './session'
@@ -248,7 +249,7 @@ const node = z.object({
 })
 
 type Control = { label: string; node: z.infer<typeof node> }
-function summarize(data: unknown, target: WindowInfo) {
+function summarize(data: unknown, target: WindowInfo, positions = false) {
   const app = target.app_name
   const refs = new Map<string, Control>()
   const selection: string[] = []
@@ -299,6 +300,15 @@ function summarize(data: unknown, target: WindowInfo) {
     if (id || n.name || n.value) {
       const prose =
         browser && /^(statictext|paragraph|heading|text|article)$/i.test(n.role.replace(/[-_ ]/g, ''))
+      const center =
+        positions && id && n.bounds
+          ? [
+              Math.floor((1000 * (n.bounds.x + n.bounds.width / 2 - target.bounds.x)) / target.bounds.width),
+              Math.floor(
+                (1000 * (n.bounds.y + n.bounds.height / 2 - target.bounds.y)) / target.bounds.height,
+              ),
+            ]
+          : undefined
       const row = JSON.stringify([
         id,
         n.role,
@@ -306,6 +316,7 @@ function summarize(data: unknown, target: WindowInfo) {
         n.value?.slice(0, prose ? 2000 : 600),
         ...n.states,
         ...n.available_actions,
+        ...(center?.every((v) => v >= 0 && v < 1000) ? [center] : []),
       ])
       if (id) {
         if (refs.has(id)) throw new Error('Mehrdeutiger Elementverweis.')
@@ -336,7 +347,9 @@ function summarize(data: unknown, target: WindowInfo) {
   const text = [
     app + (truncated ? ' (Ausschnitt)' : ''),
     ...(result.window.title ? ['Window title: ' + JSON.stringify(result.window.title.slice(0, 160))] : []),
-    '[ref, Rolle, Name, Wert, Zustände/Aktionen]',
+    positions
+      ? '[ref, Rolle, Name, Wert, Zustände/Aktionen, ggf. [x,y] 0–999]'
+      : '[ref, Rolle, Name, Wert, Zustände/Aktionen]',
     ...rows.map((row) => row.text).filter(Boolean),
   ].join('\n')
   const state = windowState(text)
@@ -360,6 +373,7 @@ function createDesktopTools(
   beforeInput?: BeforeInput,
   selected?: WindowInfo,
   policy?: ReturnType<typeof taskPolicy>,
+  vision?: FrameCodec,
 ) {
   const parsed = appName.safeParse(target)
   if (!parsed.success) throw new Error('Bitte einen gültigen App-Namen eingeben.')
@@ -393,11 +407,6 @@ function createDesktopTools(
     const data = await windowPng(w, signal)
     const frame = createHash('sha256').update(w.id).update(data).digest('hex').slice(0, 20)
     return { frame, data }
-  }
-  // Passive previews can't replace or authorize an explicit visual gesture.
-  async function preview(stop: AbortSignal) {
-    const w = await foreground(stop)
-    return 'data:image/png;base64,' + (await windowPng(w, stop))
   }
   async function current(signal: AbortSignal, waitForPopup = false) {
     signal.throwIfAborted()
@@ -450,17 +459,40 @@ function createDesktopTools(
       signal,
     )
     signal.throwIfAborted()
-    return { ...summarize(data, w), includeText }
+    return { ...summarize(data, w, !!vision), includeText }
+  }
+  const frames = vision ? new WindowFrames(vision) : undefined
+  async function checkWindow(w: WindowInfo, signal: AbortSignal) {
+    const current = await foreground(signal)
+    if (current.title !== w.title || JSON.stringify(current.bounds) !== JSON.stringify(w.bounds))
+      throw Error('Das Fenster hat sich verändert. Bitte erneut einlesen.')
   }
   async function observe(includeText: boolean, signal: AbortSignal, fresh?: WindowInfo) {
+    visual = undefined
     last = undefined
     const w = fresh ?? (await foreground(signal, !pinned || returningFromApproval?.(), true))
-    last = await scan(w, includeText, signal)
+    // Same foreground window, same observation cycle. Never combine a
+    // background preview with a newer AX snapshot or another window.
+    const [state, shot] = await Promise.all([
+      scan(w, includeText, signal),
+      frames ? capture(w, signal).catch(() => undefined) : undefined,
+    ])
+    signal.throwIfAborted()
+    const scene =
+      frames && shot && !state.protectedFocus
+        ? await frames.read(shot.frame, shot.data, signal).catch(() => undefined)
+        : undefined
+    if (frames) await checkWindow(w, signal)
+    last = state
+    if (scene) visual = { frame: scene.frame, window: w, observation: state }
     return {
-      text: selected
-        ? last.text + '\nAvailable keyboard shortcuts: ' + [...new Set(keys)].join(', ')
-        : last.text,
+      text:
+        (selected
+          ? last.text + '\nAvailable keyboard shortcuts: ' + [...new Set(keys)].join(', ')
+          : last.text) +
+        (frames && !scene ? '\nFensterbild nicht verfügbar. Glide nutzt die Bedienungshilfen.' : ''),
       observed: true,
+      ...(scene ? { scene } : {}),
     }
   }
   function lookup(id: string) {
@@ -663,7 +695,7 @@ function createDesktopTools(
         do {
           await delay(350, undefined, { signal })
           current = await observe(baseline.includeText, signal)
-          if (last?.state !== baseline.state) return current
+          if (current.scene?.changed || last?.state !== baseline.state) return current
         } while (performance.now() < until)
         return { ...current, text: 'Keine Änderung erkannt.\n' + current.text }
       },
@@ -715,6 +747,51 @@ function createDesktopTools(
       },
     },
     {
+      name: 'desktop_inspect',
+      description:
+        'Magnify small text in the current original window image. Give its frame and rectangle x,y,width,height in 0–1000 units. Crop only, never use crop coordinates for input.',
+      parameters: parameters(
+        {
+          frame: { type: 'string' },
+          ...Object.fromEntries(
+            ['x', 'y', 'width', 'height'].map((k) => [
+              k,
+              { type: 'integer', minimum: k === 'x' || k === 'y' ? 0 : 1, maximum: 1000 },
+            ]),
+          ),
+        },
+        ['frame', 'x', 'y', 'width', 'height'],
+      ),
+      approval: () => 'Fensterbild',
+      async run(args, signal) {
+        const axis = z.int().min(0).max(999),
+          span = z.int().min(1).max(1000)
+        const area = z
+          .strictObject({
+            frame: z.string().regex(/^[a-f0-9]{20}$/),
+            x: axis,
+            y: axis,
+            width: span,
+            height: span,
+          })
+          .parse(args)
+        const source = visual
+        if (
+          !frames ||
+          !source ||
+          !last ||
+          source.observation !== last ||
+          source.frame !== area.frame ||
+          last.protectedFocus
+        )
+          throw Error('Fensterbild ist veraltet.')
+        const image = await frames.inspect(area.frame, area, signal)
+        await checkWindow(source.window, signal)
+        if (visual !== source || last !== source.observation) throw Error('Fensterbild ist veraltet.')
+        return { text: 'Detailansicht · frame=' + area.frame, image, observed: true }
+      },
+    },
+    {
       name: 'desktop_screenshot',
       description:
         'Read one window of ' +
@@ -726,11 +803,18 @@ function createDesktopTools(
         empty.parse(args)
         const w = await foreground(signal, !pinned || returningFromApproval?.())
         const observation = last
+        if (observation?.protectedFocus || (frames && !observation))
+          throw Error('Fensterbild nicht verfügbar.')
         const { frame, data } = await capture(w, signal)
+        const image = frames
+          ? (await frames.read(frame, data, signal)).image
+          : 'data:image/png;base64,' + data
+        await checkWindow(w, signal)
+        if (last !== observation) throw Error('Fensterbild ist veraltet.')
         if (observation && observation === last) visual = { frame, window: w, observation }
         return {
           text: 'Fensterbild von ' + app + ' · frame=' + frame,
-          image: 'data:image/png;base64,' + data,
+          image,
           observed: true,
         }
       },
@@ -858,7 +942,7 @@ function createDesktopTools(
       {
         name: 'desktop_scroll',
         description:
-          'Scroll a visible pane. Use ref OR an explicit screenshot frame, target description and normalized x/y (0–999). Wheel lines: deltaY positive down, deltaX positive right. Supply at least one nonzero delta.',
+          'Scroll a visible pane. Use ref OR a current screenshot frame, target description and normalized x/y (0–999). Wheel lines: deltaY positive down, deltaX positive right. Supply at least one nonzero delta.',
         parameters: parameters({
           ref: reference,
           ...imageFields,
@@ -879,7 +963,7 @@ function createDesktopTools(
       {
         name: 'desktop_visual_drag',
         description:
-          'Drag between two points of one explicit screenshot. Use normalized axes 0–999. Describe both targets. No file manager.',
+          'Drag between two points of one current screenshot. Use normalized axes 0–999. Describe both targets. No file manager.',
         parameters: parameters({ ...imageFields, from: pointSchema, to: pointSchema, duration: time }, [
           'frame',
           'target',
@@ -893,7 +977,7 @@ function createDesktopTools(
   tools.push({
     name: 'desktop_visual_click',
     description:
-      'Only if accessibility has no matching control. First call desktop_screenshot. Give its frame ID and the target center relative to that image. Each axis is 0 through 999 from the top left. One visible left click.',
+      'Only if accessibility has no matching control. Use the current full image or request desktop_screenshot. Give its frame ID and the target center relative to that image. Each axis is 0 through 999 from the top left. One visible left click.',
     parameters: parameters(
       {
         frame: { type: 'string' },
@@ -957,7 +1041,7 @@ function createDesktopTools(
       }
     },
   })
-  return { tools, observe, preview }
+  return { tools, observe }
 }
 
 // Keep all window references private to this task. Only the local adapter
@@ -1059,18 +1143,16 @@ export async function beginComputer(
   signal: AbortSignal,
   run: Invoke = invoke,
   beforeInput?: BeforeInput,
-  onWindow?: (name: string, preview: (stop: AbortSignal) => Promise<string>, lifetime: AbortSignal) => void,
+  onWindow?: (name: string) => void,
   policy?: ReturnType<typeof taskPolicy>,
+  vision?: FrameCodec,
 ) {
   const { execute, close } = await startSession(signal, run)
   let active: Tool[] | undefined
   let selected: WindowMemory | undefined
-  let selection: AbortController | undefined
   function deselect() {
     active = undefined
     selected = undefined
-    selection?.abort()
-    selection = undefined
   }
   const launched = new Set<string>()
   let serial = 0
@@ -1114,18 +1196,14 @@ export async function beginComputer(
     deselect()
     if (!w.is_focused) await execute(['focus-window', '--window-id', w.id, '--headed'], stop)
     stop.throwIfAborted()
-    const adapter = createDesktopTools(w.app_name, execute, undefined, beforeInput, w, policy)
+    const adapter = createDesktopTools(w.app_name, execute, undefined, beforeInput, w, policy, vision)
     // Only reuse the immediately preceding live lookup. A focus command
     // invalidates that observation, so its result needs another foreground check.
     const result = await adapter.observe(true, stop, w.is_focused ? w : undefined)
     stop.throwIfAborted()
     active = adapter.tools
     selected = windowMemory(w)
-    if (onWindow) {
-      selection = new AbortController()
-      const lifetime = AbortSignal.any([signal, selection.signal])
-      onWindow(w.app_name, (stop) => adapter.preview(AbortSignal.any([stop, lifetime])), lifetime)
-    }
+    onWindow?.(w.app_name)
     return { ...result, selectedApp: w.app_name }
   }
   const route: Tool[] = [
@@ -1214,7 +1292,9 @@ export async function beginComputer(
         return tool(item.name).run(args, stop)
       },
       // Frame capture is only exposed when the operator enabled vision.
-      ...(item.name === 'desktop_screenshot' ? { approval: () => 'Fensterbild' } : {}),
+      ...(item.name === 'desktop_screenshot' || item.name === 'desktop_inspect'
+        ? { approval: () => 'Fensterbild' }
+        : {}),
     }),
   )
   return {

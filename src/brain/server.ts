@@ -1,4 +1,4 @@
-import { Unverified } from '../core/observation'
+import { PartialResult, Unverified } from '../core/observation'
 import { WebSocketServer, WebSocket } from 'ws'
 import { z } from 'zod'
 import { channel, config, limit, path } from './protocol'
@@ -51,13 +51,15 @@ process.once('message', (raw) => {
     socket.once('error', shutdown)
     let started = false,
       sequence = 0
-    let frame: string | undefined
     let pending:
       | { request: number; resolve: (value: ToolResult) => void; reject: (error: Error) => void }
       | undefined
     const proxy = (descriptor: z.infer<typeof config>['tools'][number]): Tool => ({
       ...descriptor,
-      approval: descriptor.name === 'desktop_screenshot' ? () => 'Fensterbild' : undefined,
+      approval:
+        descriptor.name === 'desktop_screenshot' || descriptor.name === 'desktop_inspect'
+          ? () => 'Fensterbild'
+          : undefined,
       async run(args, action) {
         action.throwIfAborted()
         if (pending) throw Error('Busy')
@@ -80,11 +82,7 @@ process.once('message', (raw) => {
     })
     socket.on('message', (raw, binary) => {
       try {
-        if (binary) {
-          if (!started || !Buffer.isBuffer(raw) || raw.length > 4 * 1024 * 1024) return shutdown()
-          frame = raw.length ? 'data:image/jpeg;base64,' + raw.toString('base64') : undefined
-          return
-        }
+        if (binary) return shutdown()
         const { type, data } = wire.decode(raw.toString())
         if (!started && type === 'session.create') {
           const options = config.parse(data)
@@ -107,16 +105,12 @@ process.once('message', (raw) => {
             tools: options.tools.map(proxy),
             approve: async () => true,
             emit: (progress) => socket.send(wire.encode('task.progress', progress)),
-            takeFrame() {
-              const current = frame
-              frame = undefined
-              return current
-            },
           }).then(
             (message) => socket.send(wire.encode('task.done', { message })),
             (error) =>
               socket.send(
                 wire.encode('task.error', {
+                  partial: error instanceof PartialResult,
                   unverified: error instanceof Unverified,
                   message: error instanceof Error ? error.message : 'Auftrag fehlgeschlagen.',
                 }),
@@ -135,6 +129,13 @@ process.once('message', (raw) => {
                 text: z.string(),
                 observed: z.boolean().optional(),
                 image: z.string().optional(),
+                scene: z
+                  .strictObject({
+                    frame: z.string().regex(/^[a-f0-9]{20}$/),
+                    image: z.string().max(4 * 1024 * 1024),
+                    changed: z.boolean(),
+                  })
+                  .optional(),
                 selectedApp: z.string().optional(),
               })
               .parse(data.result),

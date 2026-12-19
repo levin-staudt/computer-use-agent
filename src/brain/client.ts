@@ -1,4 +1,4 @@
-import { Unverified } from '../core/observation'
+import { PartialResult, Unverified } from '../core/observation'
 import { costSchema, type Cost } from '../core/cost'
 import { fork } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -11,7 +11,7 @@ import { channel, command, limit, path, step } from './protocol'
 
 export function capabilities(tools: Tool[], vision: boolean) {
   const allowed = permitted(tools).filter(({ name }) => {
-    if (name === 'desktop_screenshot') return vision
+    if (name === 'desktop_screenshot' || name === 'desktop_inspect') return vision
     if (name.startsWith('desktop_visual_')) return vision
     return true
   })
@@ -29,7 +29,6 @@ type Task = Pick<
   | 'reasoning'
   | 'language'
   | 'initialWindow'
-  | 'takeFrame'
   | 'history'
   | 'continuation'
 > & { vision: boolean; cost?: (cost: Cost) => void }
@@ -37,7 +36,7 @@ type Task = Pick<
 // One isolated planner per model-backed task. Local commands and idle UI
 // never spawn a planner. The desktop client is the sole owner of OS actions.
 export function plan(task: Task): Promise<string> {
-  const { signal, key, vision, takeFrame, tools, emit, cost, ...goal } = task
+  const { signal, key, vision, tools, emit, cost, ...goal } = task
   signal.throwIfAborted()
   const registry = capabilities(tools, vision)
   const session = randomUUID()
@@ -55,13 +54,11 @@ export function plan(task: Task): Promise<string> {
       ended = false,
       sequence = 0
     let active: AbortController | undefined
-    let frames: NodeJS.Timeout | undefined
     const timer = setTimeout(() => finish(failure()), 10000)
     function finish(error?: Error, message?: string) {
       if (ended) return
       ended = true
       clearTimeout(timer)
-      clearInterval(frames)
       signal.removeEventListener('abort', abort)
       active?.abort()
       socket?.terminate()
@@ -107,13 +104,6 @@ export function plan(task: Task): Promise<string> {
             if (type !== 'session.created') throw failure()
             ready = true
             clearTimeout(timer)
-            if (vision && takeFrame)
-              frames = setInterval(() => {
-                if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount || active) return
-                const image = takeFrame()
-                if (image?.startsWith('data:image/jpeg;base64,'))
-                  ws.send(Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))
-              }, 100)
             return
           }
           if (type === 'task.cost') return cost?.(costSchema.parse(data))
@@ -126,6 +116,7 @@ export function plan(task: Task): Promise<string> {
           if (type === 'task.done') return finish(undefined, z.string().parse(data.message))
           if (type === 'task.error') {
             const message = z.string().parse(data.message)
+            if (data.partial === true) return finish(new PartialResult(message))
             return finish(data.unverified === true ? new Unverified(message) : Error(message))
           }
           if (type !== 'computer.input') throw failure()
@@ -135,8 +126,8 @@ export function plan(task: Task): Promise<string> {
           if (name === 'desktop_scroll' && !('ref' in args) && !vision) throw failure()
           active = new AbortController()
           try {
-            if (vision && ['desktop_switch', 'desktop_open'].includes(name)) ws.send(Buffer.alloc(0))
             const result = await tool.run(args, AbortSignal.any([signal, active.signal]))
+            if (!vision && (result.scene || result.image)) throw failure()
             if (!ended) ws.send(wire.encode('computer.input.ack', { request, result }))
           } catch (error) {
             if (!ended)

@@ -36,7 +36,10 @@ globalThis.fetch = async (url, init) => {
           type: 'function',
           function: {
             name: 'desktop_switch',
-            arguments: JSON.stringify({ window: JSON.parse(row)[0] }),
+            arguments: JSON.stringify({
+              window: JSON.parse(row)[0],
+              goals: [{ label: 'Confirm the test', kind: 'change' }],
+            }),
           },
         },
       ],
@@ -52,7 +55,22 @@ globalThis.fetch = async (url, init) => {
   const ref = data.match(/^\["(@[^"]+:e\d+)","button","Test bestätigen"/m)?.[1]
   assert.ok(data.includes(name), data)
   const message = data.includes('Bestätigt')
-    ? { content: 'The button confirmed the click.' }
+    ? {
+        tool_calls: [
+          {
+            id: 'check',
+            type: 'function',
+            function: {
+              name: 'task_check',
+              arguments: JSON.stringify({
+                goal: 1,
+                evidence: 'Bestätigt',
+                answer: 'The button confirmed the click.',
+              }),
+            },
+          },
+        ],
+      }
     : {
         tool_calls: [
           {

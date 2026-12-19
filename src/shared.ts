@@ -26,7 +26,7 @@ export interface Request {
 export type Progress = { entry: Entry; engine?: 'local' | PlannerModel; reasoning?: Reasoning }
 export interface Result {
   chat?: { id: string; cost: Cost; temporary: boolean }
-  status: 'done' | 'error' | 'stopped' | 'unverified'
+  status: 'done' | 'error' | 'stopped' | 'unverified' | 'partial'
   message: string
   ms: number
 }

@@ -23,6 +23,7 @@ test('the client refuses unadvertised tools even if the brain asks for them', ()
     'desktop_visual_drag',
     'desktop_scroll',
     'desktop_screenshot',
+    'desktop_inspect',
     'desktop_point',
     'exec',
   ].map((name) => ({ name })) as Tool[]

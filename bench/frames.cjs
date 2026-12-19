@@ -1,8 +1,9 @@
-// Exercise Electron's actual resize, pixel format and JPEG encoder. No desktop capture or model.
+// Exercise production comparison and encoding with Electron-generated PNGs. No desktop capture or model.
 const { app, nativeImage } = require('electron')
 const assert = require('node:assert/strict')
 require('tsx/cjs')
-const { observeWindow } = require('../src/main/frames.ts')
+const { electronFrames } = require('../src/main/frames.ts')
+const { WindowFrames } = require('../src/core/frames.ts')
 
 function image(rects, width = 1440, height = 900) {
   const pixels = Buffer.alloc(width * height * 4, 255)
@@ -34,58 +35,28 @@ async function check() {
     ['resized', image([], 900, 600), true],
   ]
   const controller = new AbortController()
-  let index = 0
+  const observer = new WindowFrames(electronFrames)
   let bytes = 0
   const forwarded = []
-  const warnings = []
-  const pending = Promise.withResolvers()
-  const delayed = observeWindow(
-    () => pending.promise,
-    controller.signal,
-    (text) => warnings.push(text),
-  )
-  delayed.close()
-  pending.resolve(blank)
-  await delayed.first
-  assert.equal(delayed.take(), undefined)
-  const previous = new AbortController()
-  const queued = observeWindow(
-    async () => blank,
-    previous.signal,
-    (text) => warnings.push(text),
-  )
-  await queued.first
-  previous.abort()
-  assert.equal(queued.take(), undefined)
-  const capture = async () => sequence[index++][1]
-  const observer = observeWindow(capture, controller.signal, (text) => warnings.push(text))
-  try {
-    await observer.first
-    for (let i = 0; i < sequence.length; i++) {
-      const deadline = Date.now() + 4000
-      while (index <= i && !warnings.length && Date.now() < deadline)
-        await new Promise((resolve) => setTimeout(resolve, 10))
-      assert.deepEqual(warnings, [])
-      assert.equal(index, i + 1)
-      const frame = observer.take()
-      if (frame) {
-        forwarded.push(sequence[i][0])
-        const jpeg = Buffer.from(frame.split(',')[1], 'base64')
-        bytes += jpeg.byteLength
-        const { width, height } = nativeImage.createFromBuffer(jpeg).getSize()
-        assert.ok(width > 0 && height > 0 && width <= 1152 && height <= 900)
-      }
-      assert.equal(observer.take(), undefined)
-    }
-    console.log(JSON.stringify({ samples: index, forwarded, bytes }))
-    assert.deepEqual(
-      forwarded,
-      sequence.filter((s) => s[2]).map((s) => s[0]),
-    )
-  } finally {
-    controller.abort()
-    observer.close()
+  for (const [name, png, expected] of sequence) {
+    const data = png.split(',')[1]
+    const frame = require('node:crypto').createHash('sha256').update(data).digest('hex').slice(0, 20)
+    const result = await observer.read(frame, data, controller.signal)
+    assert.equal(result.changed, expected, name)
+    if (!result.changed) continue
+    forwarded.push(name)
+    const jpeg = Buffer.from(result.image.split(',')[1], 'base64')
+    bytes += jpeg.byteLength
+    const { width, height } = nativeImage.createFromBuffer(jpeg).getSize()
+    assert.ok(width > 0 && height > 0 && width <= 1152 && height <= 900)
   }
+  const last = sequence.at(-1)[1].split(',')[1]
+  const id = require('node:crypto').createHash('sha256').update(last).digest('hex').slice(0, 20)
+  const detail = await observer.inspect(id, { x: 100, y: 100, width: 100, height: 100 }, controller.signal)
+  assert.deepEqual(nativeImage.createFromDataURL(detail).getSize(), { width: 360, height: 240 })
+  controller.abort()
+  await assert.rejects(observer.read('late', blank, controller.signal), { name: 'AbortError' })
+  console.log(JSON.stringify({ samples: sequence.length, forwarded, bytes }))
 }
 app
   .whenReady()

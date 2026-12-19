@@ -1,5 +1,6 @@
+import { nodeFrames, type FrameCodec } from '../core/frames'
 import { plannerModels, usesGateway } from '../core/models'
-import { Unverified } from '../core/observation'
+import { PartialResult, Unverified } from '../core/observation'
 import { z } from 'zod'
 import { plan } from '../brain/client'
 import { beginComputer, type InputBounds } from '../core/desktop'
@@ -24,11 +25,7 @@ interface Host {
   progress(event: Progress): void
   beforeInput?(bounds: InputBounds): (() => void) | void
   ready?(): void
-  observe?(
-    capture: (stop: AbortSignal) => Promise<string>,
-    signal: AbortSignal,
-    warn: (s: string) => void,
-  ): { take(): string | undefined; close(): void }
+  frames?: FrameCodec
 }
 
 // Both the terminal and the floating interface use this one command engine.
@@ -47,7 +44,6 @@ export class Glide {
     const started = performance.now()
     const elapsed = () => Math.round(performance.now() - started)
     let desktop: Awaited<ReturnType<typeof beginComputer>> | undefined
-    let frames: ReturnType<NonNullable<Host['observe']>> | undefined
     let turn: ReturnType<Conversation['begin']> | undefined
     try {
       signal.throwIfAborted()
@@ -65,15 +61,13 @@ export class Glide {
           signal,
           undefined,
           host.beforeInput,
-          (name, preview, lifetime) => {
-            emit({ kind: 'action', text: 'Fenster lesen · ' + name })
-            frames?.close()
-            if (vision && tools.some((t) => t.name === 'desktop_screenshot'))
-              frames = host.observe?.(preview, lifetime, (text) => emit({ kind: 'warning', text }))
-          },
+          (name) => emit({ kind: 'action', text: 'Fenster lesen · ' + name }),
           taskPolicy(task, this.downloads),
+          vision ? (host.frames ?? nodeFrames) : undefined,
         )
-        tools = permitted(desktop.tools).filter((t) => vision || t.name !== 'desktop_screenshot')
+        tools = permitted(desktop.tools).filter(
+          (t) => vision || !['desktop_screenshot', 'desktop_inspect'].includes(t.name),
+        )
         emit({ kind: 'action', text: 'Fenster suchen' })
         initialWindow = (await tools.find((t) => t.name === 'desktop_windows')!.run({}, signal)).text
       } catch (error) {
@@ -132,7 +126,6 @@ export class Glide {
           history: turn.history,
           continuation: desktop?.continuation(turn.previousWindow),
           initialWindow,
-          takeFrame: () => frames?.take(),
         })
       }
       signal.throwIfAborted()
@@ -145,6 +138,10 @@ export class Glide {
           message: 'Auftrag gestoppt. Bisherige Änderungen bleiben erhalten.',
           ms: elapsed(),
         }
+      if (error instanceof PartialResult) {
+        turn?.finish(error.message, desktop?.selectedWindow())
+        return { status: 'partial', message: error.message, ms: elapsed() }
+      }
       turn?.finish(
         error instanceof Unverified
           ? 'Ergebnis unbestätigt. Prüfe den aktuellen Zustand, bevor du fortfährst.'
@@ -156,7 +153,6 @@ export class Glide {
         ms: elapsed(),
       }
     } finally {
-      frames?.close()
       await desktop?.close().catch(() =>
         host.progress({
           entry: { kind: 'warning', text: 'Sitzung konnte nicht geschlossen werden.', ms: elapsed() },

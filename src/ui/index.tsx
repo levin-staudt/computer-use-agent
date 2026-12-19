@@ -592,7 +592,11 @@ function App() {
                 ) : result?.status === 'done' ? (
                   <CircleCheck className="success" />
                 ) : (
-                  <CircleAlert className={result?.status === 'unverified' ? 'uncertain' : 'alert'} />
+                  <CircleAlert
+                    className={
+                      result?.status === 'unverified' || result?.status === 'partial' ? 'uncertain' : 'alert'
+                    }
+                  />
                 )}
                 <strong>
                   {running
@@ -603,9 +607,11 @@ function App() {
                       ? t('Abgeschlossen', 'Completed')
                       : result?.status === 'stopped'
                         ? t('Gestoppt', 'Stopped')
-                        : result?.status === 'unverified'
-                          ? t('Nicht bestätigt', 'Unverified')
-                          : t('Fehlgeschlagen', 'Failed')}
+                        : result?.status === 'partial'
+                          ? t('Teilweise erledigt', 'Partly completed')
+                          : result?.status === 'unverified'
+                            ? t('Nicht bestätigt', 'Unverified')
+                            : t('Fehlgeschlagen', 'Failed')}
                 </strong>
                 <div className="grow" />
                 {result?.chat && (
@@ -827,8 +833,8 @@ function App() {
                   onChange={(e) => setVision(e.target.checked)}
                 />
                 {t(
-                  'Fensterbilder teilen und visuelle Klicks erlauben',
-                  'Share window images and allow visual clicks',
+                  'Bei jedem Schritt Fensterbild teilen und Bildklicks erlauben',
+                  'Share the window image at every step and allow visual clicks',
                 )}
               </label>
             </div>

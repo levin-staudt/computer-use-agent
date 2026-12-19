@@ -21,9 +21,6 @@ if (process.env.GLIDE_GESTURE_PLANNER !== '1') {
     assert.equal(url, 'https://api.deepseek.com/chat/completions')
     const { messages, tools } = JSON.parse(init.body)
     const view = messages.at(-1).role === 'tool' ? messages.at(-1).content : messages.at(-2).content
-    assert.ok(tools.some((t) => t.function.name === 'desktop_drag'))
-    assert.ok(tools.some((t) => t.function.name === 'desktop_scroll'))
-    assert.ok(!tools.some((t) => t.function.name === 'desktop_visual_drag'))
     const call = (name, args) =>
       Response.json({
         choices: [
@@ -43,9 +40,15 @@ if (process.env.GLIDE_GESTURE_PLANNER !== '1') {
       })
     if (++turn === 1) {
       const row = view.split('\n').find((line) => line.startsWith('["w') && line.includes(name))
-      return call('desktop_switch', { window: JSON.parse(row)[0] })
+      return call('desktop_switch', {
+        window: JSON.parse(row)[0],
+        goals: [{ label: 'Move the item', kind: 'change' }],
+      })
     }
     assert.equal(turn, 2)
+    assert.ok(tools.some((t) => t.function.name === 'desktop_drag'))
+    assert.ok(tools.some((t) => t.function.name === 'desktop_scroll'))
+    assert.ok(!tools.some((t) => t.function.name === 'desktop_visual_drag'))
     assert.ok(view.includes(name))
     const ref = (label) =>
       JSON.parse(

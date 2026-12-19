@@ -8,7 +8,7 @@ const storedCost = costSchema.strip()
 const turn = z.strictObject({
   task: z.string().max(4000),
   message: z.string(),
-  status: z.enum(['done', 'error', 'stopped', 'unverified']),
+  status: z.enum(['done', 'error', 'stopped', 'unverified', 'partial']),
   at: z.int().nonnegative(),
   ms: z.number().nonnegative(),
   model: z.enum(['local', ...plannerModels]).optional(),
