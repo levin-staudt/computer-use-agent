@@ -16,3 +16,5 @@ export const modelLabels = {
   [luna]: 'GPT-6 Luna',
   [lunaFast]: 'GPT-6 Luna Fast',
 } as const
+
+export const desktopMode = { model: 'deepseek-flash', reasoning: 'high', vision: true } as const

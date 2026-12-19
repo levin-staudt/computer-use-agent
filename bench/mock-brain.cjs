@@ -9,9 +9,9 @@ globalThis.fetch = async (url, init) => {
   assert.equal(url, 'https://api.deepseek.com/chat/completions')
   const usage = { prompt_tokens: 1000, prompt_cache_hit_tokens: 400, completion_tokens: 100 }
   const { messages, model, thinking, reasoning_effort } = JSON.parse(init.body)
-  assert.equal(model, 'deepseek-v4-pro')
+  assert.equal(model, 'deepseek-flash')
   assert.equal(thinking.type, 'enabled')
-  assert.equal(reasoning_effort, 'low')
+  assert.equal(reasoning_effort, 'high')
   const data = messages.at(-1).role === 'tool' ? messages.at(-1).content : messages.at(-2).content
   if (messages.at(-1).content === 'What did you just do?') {
     assert.ok(messages.some((m) => m.role === 'user' && m.content === 'Please confirm the test'))
@@ -46,6 +46,7 @@ globalThis.fetch = async (url, init) => {
     }
     return Response.json({ usage, choices: [{ message, finish_reason: 'tool_calls' }] })
   }
+  assert.ok(messages.at(-1).content.some((part) => part.type === 'image_url'), 'Expected a current frame')
   if (hold) {
     process.send({ waiting: true })
     return new Promise((_, reject) =>

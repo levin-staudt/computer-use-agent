@@ -25,6 +25,8 @@ child.stdout.on('data', (data) => {
 })
 try {
   await once(child.stdout, 'data', { signal: timeout })
+  await plannerCrash()
+  output = ''
   const session = await beginComputer(timeout)
   try {
     const run = (tool: string, args = {}, signal = timeout) =>
@@ -79,7 +81,14 @@ try {
   } finally {
     await session.close()
   }
-  interrupt = false
+} finally {
+  child.kill('SIGKILL')
+  await rm(root, { force: true, recursive: true })
+}
+
+// GTK creates an extra drag window after a native data transfer. Exercise
+// the CLI's image-based session before that X11 target becomes ambiguous.
+async function plannerCrash() {
   output = ''
   const cli = spawn(
     process.execPath,
@@ -120,7 +129,4 @@ try {
   } finally {
     if (cli.exitCode === null) cli.kill()
   }
-} finally {
-  child.kill('SIGKILL')
-  await rm(root, { force: true, recursive: true })
 }

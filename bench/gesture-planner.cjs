@@ -48,7 +48,8 @@ if (process.env.GLIDE_GESTURE_PLANNER !== '1') {
     assert.equal(turn, 2)
     assert.ok(tools.some((t) => t.function.name === 'desktop_drag'))
     assert.ok(tools.some((t) => t.function.name === 'desktop_scroll'))
-    assert.ok(!tools.some((t) => t.function.name === 'desktop_visual_drag'))
+    assert.ok(tools.some((t) => t.function.name === 'desktop_visual_drag'))
+    assert.ok(messages.at(-1).content.some((part) => part.type === 'image_url'))
     assert.ok(view.includes(name))
     const ref = (label) =>
       JSON.parse(

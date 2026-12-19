@@ -162,14 +162,8 @@ async function test(win) {
   assert.equal(await run('window.openTracks'), 0)
   console.log('Push-to-talk keyboard and pointer release, focus loss and Escape passed.')
 
-  await click('.model')
-  await snap('models')
-  await click('[data-model=deepseek-flash]')
-  await click('[data-reasoning=off]')
-  assert.equal(await run('document.querySelector(".model span").textContent'), 'DeepSeek Flash · Off')
-  await click('[data-model=deepseek-v4-pro]')
-  await click('[data-reasoning=low]')
-  await click('.model')
+  assert.equal(await run('document.querySelector(".model span").textContent'), 'DeepSeek Flash · High · Vision')
+  assert.ok(await run('!document.querySelector("[data-model], [data-reasoning]")'))
   assert.ok(await run('!document.querySelector(".scope") && !window.glide.answer'))
   const windowId = xdo('search', '--onlyvisible', '--name', '^' + name + '$')
     .split('\n')
@@ -221,7 +215,9 @@ async function test(win) {
   assert.ok(!output.includes('confirmed'))
   await click('.next button:last-child')
   hold = false
-  xdo('windowmove', windowId, home.x, 0)
+  // Keep the overlap with Glide, but clear the desktop panel. X11 refuses
+  // a window image if a system panel covers even the top few pixels.
+  xdo('windowmove', windowId, home.x, Math.max(90, home.y))
   await submit()
   await wait(() => run('!!document.querySelector(".status .success")'), 'verified click')
   assert.equal(output.split('confirmed').length, 2)
@@ -233,7 +229,7 @@ async function test(win) {
   assert.equal(chat.cost.calls, 3)
   assert.equal(chat.cost.missing, 0)
   assert.equal(chat.cost.tokens, 3300)
-  assert.ok(chat.cost.usd > 0.0018 && chat.cost.usd < 0.0037)
+  assert.ok(chat.cost.usd > 0.00045 && chat.cost.usd < 0.00091)
   assert.ok(history.chats[2].cost.missing > 0)
   assert.equal(history.chats[2].turns[0].status, 'stopped')
   assert.equal(await run('document.querySelector(".next button:last-child").textContent.trim()'), 'New chat')
@@ -265,7 +261,7 @@ async function test(win) {
   await click('[data-action=back]')
   assert.ok(await run('!document.querySelector(".activity") && !!document.querySelector("textarea")'))
   console.log('History, cost totals, interrupted tasks and deletion passed.')
-  console.log('Model selector, Escape, mouse takeover and foreground click without approval passed.')
+  console.log('Flash High with vision, Escape, mouse takeover and foreground click without approval passed.')
 
   // Exercise the real live hook, IPC and cancellation with synthetic audio.
   electron.ipcMain.removeHandler('live-open')

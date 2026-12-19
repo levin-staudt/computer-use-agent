@@ -92,12 +92,10 @@ test('no permission, failed captures and protected fields expose no images or st
   await off.computer.close()
   const { state, run, initial, computer } = await scene()
   state.fail = true
-  const text = await run('snapshot')
-  assert.match(text.text, /Apply/)
-  assert.equal(text.scene, undefined)
+  await assert.rejects(run('snapshot'), /Fensterbild/)
   state.fail = false
   state.protected = true
-  assert.equal((await run('snapshot')).scene, undefined)
+  await assert.rejects(run('snapshot'), /Fensterbild/)
   await assert.rejects(run('screenshot'))
   await assert.rejects(run('inspect', { frame: initial.scene!.frame, x: 0, y: 0, width: 100, height: 100 }))
   state.protected = false
@@ -113,7 +111,7 @@ test('an aborted or stale detail view cannot become a new window observation', a
   const args = { frame, x: 20, y: 10, width: 100, height: 100 }
   await assert.rejects(inspect.run(args, AbortSignal.abort()), { name: 'AbortError' })
   state.fail = true
-  await run('snapshot')
+  await assert.rejects(run('snapshot'), /Fensterbild/)
   await assert.rejects(run('inspect', args))
   await computer.close()
   await assert.rejects(run('inspect', args))

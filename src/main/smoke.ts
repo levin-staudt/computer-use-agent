@@ -34,10 +34,8 @@ export async function checkInterface(win: BrowserWindow) {
       if (!get('.archive') || get('header strong').textContent!==(lang==='de'?'Chatverlauf':'Chat history')) throw Error('History locale')
       await click('[data-action=back]')
       if(get('[data-mode]') || window.glide.clearMarker) throw Error('Obsolete mode control')
-      await click('.model')
-      await fit()
-      if(!get('.modelMenu [data-model][aria-pressed=true]') || !get('.modelMenu [data-reasoning][aria-pressed=true]')) throw Error('Missing model preference')
-      await click('.model')
+      if(get('.model span').textContent!=='DeepSeek Flash · '+(lang==='de'?'Hoch':'High')+' · Vision') throw Error('Wrong desktop mode')
+      if(get('.modelMenu')) throw Error('Unexpected model switch')
       await fit()
     }
     if(innerHeight>175) throw Error('Window did not shrink')

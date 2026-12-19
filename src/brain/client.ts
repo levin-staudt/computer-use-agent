@@ -135,7 +135,9 @@ export function plan(task: Task): Promise<string> {
                 wire.encode('computer.input.nack', {
                   request,
                   unverified: error instanceof Unverified,
-                  error: error instanceof Error ? error.message : 'Aktion fehlgeschlagen.',
+                  error: error instanceof z.ZodError
+                    ? 'Ungültige Aktion verworfen. Prüfe die verfügbaren Elemente und Tastenkürzel.'
+                    : error instanceof Error ? error.message : 'Aktion fehlgeschlagen.',
                 }),
               )
           } finally {

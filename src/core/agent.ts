@@ -72,7 +72,10 @@ const earlyCommands = new Map<string, z.ZodType>([
 const earlyInput = new Set(['desktop_click', 'desktop_scroll'])
 
 function instructions(language: Language = 'de') {
-  const now = new Date().toLocaleString('de-DE', { timeZoneName: 'short' })
+  const start = new Date()
+  const now = start.toLocaleString('de-DE', { timeZoneName: 'short' })
+  const tomorrow = new Date(start)
+  tomorrow.setDate(start.getDate() + 1)
   const response =
     language === 'en'
       ? `Reply briefly in English without internal reasoning. State the visible result.
@@ -80,6 +83,8 @@ If blocked, begin with "ERROR:" and explain why. For a knowledge question requir
       : `Antworte kurz auf Deutsch ohne interne Überlegungen. Nenne das sichtbare Ergebnis.
 Beginne bei einem Hindernis mit "FEHLER:" und nenne den Grund. Bei einer reinen Wissensfrage ohne Werkzeugbedarf beginne mit "ANTWORT:".`
   return `Du bist Glide, ein Desktop-Assistent. Lokale Zeit zu Beginn: ${now}.
+Morgen ist ${tomorrow.toLocaleDateString('de-DE', { dateStyle: 'full' })}.
+Bei „nächste“ oder „ab jetzt“ vergleiche die Uhrzeit mit der lokalen Zeit. Ignoriere schon vergangene Termine, berücksichtige aktualisierte Zeiten und prüfe das Datum. Der erste Treffer kann bereits vorbei sein.
 Führe die Aufgabe mit den tatsächlich verfügbaren Werkzeugen selbst aus. Nutze wenige, gezielte Aufrufe.
 Arbeite über die sichtbaren Oberflächen des Computers. Nutze nur Apps und Daten, die für den Nutzerauftrag nötig sind. Dateivorgänge sind nur dort über sichtbare Bedienelemente oder Tastenkürzel zulässig. Keine Konsole, Skripte oder Befehlsausführung, auch nicht per Eingabe in ein Feld.
 Löschen ausschließlich auf ausdrücklichen Wunsch über den Papierkorb. Prüfe zuerst die Auswahl. Wenn Ziel oder Auswahl unklar sind, stoppe.
@@ -90,7 +95,8 @@ Wenn der Nutzer eine Website öffnen möchte, bevorzuge den zuletzt verwendeten 
 Betriebssystem des gesteuerten Computers: ${desktopContext()}
 Verwende nur die auf diesem System verfügbaren Apps und angebotenen Tastenkürzel. Wenn die Oberfläche noch lädt, nutze desktop_wait_for_change.
 Nimm keine Änderungen vor, die der Nutzer nicht verlangt hat. Bei Problemen nenne das erreichte Zwischenergebnis, das konkrete Hindernis und einen hilfreichen nächsten Schritt. Vermeide interne Werkzeugnamen und Fehlercodes.
- Keine Eingabe von Geheimnissen, keine externen Aktionen ohne Auftrag.
+Keine Eingabe von Geheimnissen, keine externen Aktionen ohne Auftrag. Bei Cookie-Bannern nur erforderliche Cookies zulassen, optionale ablehnen.
+Fenster und Tabs nur auf ausdrücklichen Wunsch schließen. „Window control“ gehört zum Programmfenster, nicht zu einem Dialog auf einer Webseite.
 Lies den Inhalt aus dem aktuellen Bild und den Elementen zusammen. Bevorzuge für Eingaben aktuelle Elementverweise. Nach einem Klick oder einer Eingabe wird automatisch ein neuer Fensterzustand angefragt.
 Nutze nur aktuelle Referenzen und prüfe den Zustand. Wiederhole eine unklare Aktion nie blind.
 Eine ausgelöste Eingabe ist kein Erfolgsnachweis. Prüfe die sichtbare Wirkung.
@@ -238,7 +244,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
   const fullDesktop =
     options.tools.some((t) => t.name === 'desktop_switch') &&
     options.tools.some((t) => t.name === 'desktop_windows')
-  const goals = fullDesktop ? new Goals(options.emit, options.language === 'en') : undefined
+  const goals = fullDesktop ? new Goals(options.emit, options.language === 'en', options.task) : undefined
   try {
     return await executeTask(options, goals)
   } catch (error) {
@@ -288,12 +294,15 @@ async function executeTask(options: AgentOptions, goals?: Goals): Promise<string
     messages[0].content +=
       '\nDer Nutzer nennt sein Ziel, du entscheidest über die Bedienung. Die erste Beobachtung ist eine Fensterliste. Wähle mit desktop_switch das passende Fenster. Nutze desktop_open für fehlende Apps. Bei Dialogen oder Fokuswechsel die Fensterliste aktualisieren und das passende Fenster neu wählen. Nutze pro Schritt nur ein Werkzeug. Das Öffnen eines Fensters beweist keinen weitergehenden Auftrag. Bei unklaren Zielen frage nach. Bei Fragen ohne Desktopbezug direkt antworten. Keine Passwortmanager, Terminals oder Entwicklerkonsolen verwenden. Zum Auffinden einer vorhandenen Datei genügt es, sie im Dateimanager sichtbar zu markieren. Öffnen, Bearbeiten oder erneutes Herunterladen nur auf Wunsch. Nutze die native Suche bei unbekanntem Speicherort. Bei Problemen wechsle die Strategie, statt denselben Ablauf zu wiederholen.'
   }
+  if (tools.some((t) => t.name === 'desktop_windows'))
+    messages[0].content +=
+      '\nPrüfe zuerst passende offene Fenster. Ein offener Projekteditor kann einen sichtbaren Dateibaum haben. Nutze darin die sichtbaren Datei- und Ordneraktionen, nie Befehle. Prüfe, dass der Zielordner ausgewählt ist. Beim Umbenennen die Dateiendung genau einmal erhalten. Beim Ergänzen von Dokumenten vorhandenen Text behalten, ans Ende springen und nur neuen Text eingeben. Speichere verlangte Dateien ausdrücklich und prüfe das Verschwinden einer Änderungsmarkierung. Für Webrecherche nutze aktuelle öffentliche Quellen. Übernimm nur sichtbare, zum gewünschten Ort und Zeitpunkt passende Angaben.'
   if (tools.some((t) => t.name === 'desktop_scroll'))
     messages[0].content +=
       '\nScrolle gezielt im gewünschten Bereich mit desktop_scroll in Mausradzeilen. Ziehe mit desktop_drag zwischen zwei aktuellen Verweisen desselben Fensters. Bei Bildgesten frame und Koordinaten 0–999 des aktuellen Gesamtbilds nutzen. Eine unklare Verschiebung nie blind wiederholen. Prüfe Quelle und Ziel.'
   if (tools.some((t) => t.name === 'desktop_visual_click'))
     messages[0].content +=
-      '\nBildklicks nur ohne passenden Elementverweis. Jede Beobachtung kann ein frisches Fensterbild enthalten. Für kleine Schrift desktop_inspect mit einem Ausschnitt des aktuellen Bildes nutzen. Fehlt das Bild, bei Bedarf desktop_screenshot anfordern. Ausschließlich die zurückgegebene frame-ID und die dazugehörigen Bildkoordinaten verwenden. Keine IDs erfinden.'
+      '\nBildklicks nur ohne passenden Elementverweis. Nutze immer das aktuelle Fensterbild zusammen mit den nummerierten Elementen. Für kleine Schrift desktop_inspect mit einem Ausschnitt des aktuellen Bildes nutzen. Ohne Bild keine Eingaben. Nach dem Speichern zitiere den sichtbaren Dokumentinhalt als Beleg, keine Schaltfläche. Ausschließlich die zurückgegebene frame-ID und die dazugehörigen Bildkoordinaten verwenden. Keine IDs erfinden.'
   if (goals) messages[0].content += goalInstructions
   const registry = new Map(tools.map((tool) => [tool.name, tool]))
   let calls = 0
@@ -316,6 +325,8 @@ async function executeTask(options: AgentOptions, goals?: Goals): Promise<string
     ) {
       paired = scene
     }
+    if (options.requireVision && !paired)
+      throw new Unverified('Kein aktuelles Fensterbild. Bitte Bildschirmaufnahme erlauben und das Fenster sichtbar lassen.')
     goals?.observe(text, paired)
     if (paired?.changed) unchangedSince = undefined
     lastWindow = windowState(text)
@@ -379,7 +390,7 @@ async function executeTask(options: AgentOptions, goals?: Goals): Promise<string
       return { id, image: shot.image }
     } catch {
       signal.throwIfAborted()
-      emit({ kind: 'warning', text: 'Fensterbild nicht verfügbar. Glide nutzt die Bedienungshilfen.' })
+      throw new Unverified('Das Fensterbild konnte nicht ausgewertet werden.')
     }
   }
   const english = options.language === 'en'
@@ -390,7 +401,13 @@ async function executeTask(options: AgentOptions, goals?: Goals): Promise<string
   for (let turn = 0; turn < (computer ? 36 : 18); turn++) {
     signal.throwIfAborted()
     emit({ kind: 'plan', text: turn ? 'Ergebnis auswerten' : 'Auftrag verstehen' })
-    const offered = goals ? goals.offered(tools) : tools
+    // A window list is for routing only. After a lost or invalidated frame
+    // the planner may reacquire the target but cannot drive it blind.
+    const needsView = options.requireVision && computer && !paired
+    const available = goals ? goals.offered(tools) : tools
+    const offered = needsView
+      ? available.filter(({ name }) => routeTool(name) || name === 'desktop_windows' || name === 'desktop_snapshot')
+      : available
     // Never dispatch edits from partial arguments or retry an already started effect.
     const earlyStop = new AbortController()
     let early: { id: string; result: Promise<{ value: ToolResult } | { error: unknown }> } | undefined
@@ -406,7 +423,7 @@ async function executeTask(options: AgentOptions, goals?: Goals): Promise<string
           tool.approval ||
           calls >= (computer ? 64 : 36) ||
           !valid ||
-          (earlyInput.has(tool.name) && (pendingDesktop || !lastWindow))
+          (earlyInput.has(tool.name) && (pendingDesktop || !lastWindow || needsView))
         )
           return false
         let args: Args
@@ -529,7 +546,7 @@ async function executeTask(options: AgentOptions, goals?: Goals): Promise<string
             goals.waitingForReply
               ? 'Antwort noch nicht stabil. Nutze desktop_wait_for_change oder desktop_snapshot. Prüfe danach erneut mit aktueller frame-ID. ' +
                   goals.hint
-              : 'Beleg nicht bestätigt. Nur aktuelle sichtbare Inhalte zitieren. Beim letzten Ziel answer angeben. ' +
+              : 'Beleg nicht bestätigt. Zitiere exakt einen kurzen Wert aus dem aktuellen Ergebnis, ohne eigene Zusätze. Bei mehreren Lesewerten je ein Zitat pro Zeile. Beim letzten Ziel answer angeben. ' +
                   goals.hint,
           )
           continue
@@ -569,14 +586,14 @@ async function executeTask(options: AgentOptions, goals?: Goals): Promise<string
       let args: Args
       try {
         if (!tool) throw new Error('Werkzeug nicht verfügbar.')
-        if (changesDesktop && pendingDesktop) throw new Error('Zuerst den Fensterzustand erneut prüfen.')
+        if (changesDesktop && (pendingDesktop || needsView)) throw new Error('Zuerst den Fensterzustand erneut prüfen.')
         args = z.record(z.string(), z.unknown()).parse(JSON.parse(raw))
         if (goals && routeTool(name)) {
           if (!goals.active && !goals.start(JSON.parse(redact(raw)).goals)) {
             if (++failures >= 3) throw goals.incomplete()
             skip = true
             respond(
-              'Beim ersten Fensteraufruf fehlt goals. Gib eine Liste mit label und kind (read, send oder change) an.',
+              'Plan unvollständig. Gib goals mit label und kind (read, send oder change) an. Bei einer gewünschten Datei immer auch die Änderung als change einplanen.',
             )
             continue
           }

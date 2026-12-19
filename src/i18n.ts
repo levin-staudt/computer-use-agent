@@ -172,8 +172,14 @@ const english: Record<string, string> = {
   'Desktop-Sitzung ungültig.': 'Invalid desktop session.',
   'Desktop-Sitzung beendet.': 'Desktop session ended.',
   'Fensterbild nicht freigegeben oder ungültig.': 'Screenshot invalid or not approved.',
-  'Fensterbild nicht verfügbar. Glide nutzt die Bedienungshilfen.':
-    'Screenshot unavailable. Glide is using accessibility information.',
+  'Kein aktuelles Fensterbild. Bitte Bildschirmaufnahme erlauben und das Fenster sichtbar lassen.':
+    'No current window image. Allow screen recording and keep the window visible.',
+  'Das Fensterbild konnte nicht ausgewertet werden.': 'The window image could not be analyzed.',
+  'Texteinfügemarke geändert. Bitte neu einlesen.': 'The insertion point changed. Read the window again.',
+  'Ungültige Aktion verworfen. Prüfe die verfügbaren Elemente und Tastenkürzel.':
+    'Invalid action discarded. Check the available elements and keyboard shortcuts.',
+  'CSV mit unterschiedlicher Spaltenzahl. Bei Dezimalkommas Semikolon als Trennzeichen verwenden oder Werte in Anführungszeichen setzen.':
+    'CSV column counts differ. Quote decimal commas or use a semicolon delimiter.',
 }
 
 // Match the fixed frame of the approval only. Names, escaped JSON strings,

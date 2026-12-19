@@ -1,24 +1,6 @@
-import { usesGateway, type PlannerModel } from '../core/models'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Unverified } from '../core/observation'
-import type { Reasoning, Step, Tool } from '../core/types'
-
-export type Choice = PlannerModel | 'auto'
-
-export function route(choice: Choice, reasoning: Reasoning, vision: boolean, task: string) {
-  if (usesGateway(choice)) return { model: choice, reasoning }
-  const simple =
-    /^(?:scroll (?:up|down)|scrolle? (?:nach )?(?:oben|unten)|(?:next|previous|nächster|vorheriger) tab|(?:open|öffne|starte|launch) [\p{L}\d.-]+)[.!]?$/iu.test(
-      task.trim(),
-    )
-  const model: PlannerModel =
-    vision || (choice === 'auto' && simple)
-      ? 'deepseek-flash'
-      : choice === 'auto'
-        ? 'deepseek-v4-pro'
-        : choice
-  return { model, reasoning: choice === 'auto' && model === 'deepseek-flash' ? ('off' as const) : reasoning }
-}
+import type { Step, Tool } from '../core/types'
 
 const names = {
   Calculator: ['calculator', 'rechner', 'taschenrechner'],
@@ -85,6 +67,7 @@ export async function instantOpen(
       }
     })
   }
+  const requireImage = tools.some((tool) => tool.name === 'desktop_screenshot')
   const candidates = matches(view)
   const focused = candidates.filter((c) => c.focused)
   const chosen =
@@ -102,7 +85,7 @@ export async function instantOpen(
     signal.throwIfAborted()
     return app === target.app
   }
-  if (!chosen && foreground && (await independentlyConfirmed())) {
+  if (!requireImage && !chosen && foreground && (await independentlyConfirmed())) {
     emit({ kind: 'action', text: 'Vordergrundfenster prüfen' })
     return confirmed()
   }
@@ -116,17 +99,18 @@ export async function instantOpen(
   try {
     const result = await tool.run(chosen ? { window: chosen.id } : { app: target.app }, signal)
     signal.throwIfAborted()
-    if (result.observed && result.selectedApp && target.matches(result.selectedApp)) return confirmed()
+    if ((!requireImage || result.scene) && result.observed && result.selectedApp && target.matches(result.selectedApp)) return confirmed()
   } catch (error) {
     signal.throwIfAborted()
     if (
-      !inspect ||
+      error instanceof Unverified || !inspect ||
       (error instanceof Error &&
         /Berechtigung fehlt|ersetzt|nicht verfügbar|nicht gefunden/.test(error.message))
     )
       throw error
   }
   emit({ kind: 'plan', text: 'Vordergrundfenster prüfen' })
+  if (requireImage) throw new Unverified('Kein aktuelles Fensterbild. Bitte Bildschirmaufnahme erlauben und das Fenster sichtbar lassen.')
   if (!chosen && foreground && (await independentlyConfirmed())) return confirmed()
   if (!inspect) throw new Unverified('Das Ergebnis konnte nicht bestätigt werden.')
   let seen = false

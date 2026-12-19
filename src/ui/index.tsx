@@ -1,11 +1,4 @@
-import {
-  haiku,
-  lunaFast,
-  modelLabels as models,
-  plannerModels,
-  usesGateway,
-  type PlannerModel,
-} from '../core/models'
+import { desktopMode, modelLabels as models } from '../core/models'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -40,10 +33,8 @@ import { Turns, voiceCommand } from './turns'
 import { useVoice } from './voice'
 import type { Settings as Preferences, Entry, Result, Progress } from '../shared'
 
-import type { Reasoning } from '../core/types'
 
 const api = window.glide
-const levels = ['off', 'low', 'high', 'max'] as const
 const turns = new Turns(api)
 document.documentElement.style.setProperty('--height', window.screen.availHeight + 'px')
 function Brand() {
@@ -73,33 +64,10 @@ function App() {
   const [selected, select] = useState<string>()
   const [key, setKey] = useState('')
   const [gatewayInput, enterGateway] = useState('')
-  const [model, setModel] = useState<PlannerModel | 'auto'>(() => {
-    const saved = localStorage.getItem('glide.model')
-    return plannerModels.find((id) => id === saved) ?? 'auto'
-  })
-  const [reasoning, setReasoning] = useState<Reasoning>(
-    () => levels.find((level) => level === localStorage.getItem('glide.reasoning')) ?? 'low',
-  )
-  const [choosing, setChoosing] = useState(false)
   const [used, setUsed] = useState<Pick<Progress, 'engine' | 'reasoning'>>()
-  const levelName = { off: t('Aus', 'Off'), low: t('Niedrig', 'Low'), high: t('Hoch', 'High'), max: 'Max' }
-  const [vision, setVision] = useState(false)
-  const gatewayModel = usesGateway(model)
-  const hasPlanner = gatewayModel ? settings?.gateway : settings?.hasKey
-  const modelLabel =
-    models[vision && !gatewayModel ? 'deepseek-flash' : model] +
-    ' · ' +
-    levelName[vision && model === 'auto' ? 'off' : reasoning]
-  const lastModel =
-    used?.engine === 'local'
-      ? t('Lokal', 'Local')
-      : used?.engine
-        ? models[used.engine] + ' · ' + levelName[used.reasoning ?? 'off']
-        : modelLabel
-  useEffect(() => {
-    localStorage.setItem('glide.model', model)
-    localStorage.setItem('glide.reasoning', reasoning)
-  }, [model, reasoning])
+  const hasPlanner = settings?.hasKey
+  const modelLabel = models[desktopMode.model] + ' · ' + t('Hoch', 'High') + ' · Vision'
+  const lastModel = used?.engine === 'local' ? t('Lokal', 'Local') : modelLabel
   const [last, remember] = useState('')
   const [task, edit] = useState('')
   const [desktop, setDesktop] = useState('')
@@ -138,7 +106,6 @@ function App() {
     }
     if (busy.current) interrupt()
     setOptions(false)
-    setChoosing(false)
     warn('')
     void push.press(source)
   }
@@ -165,7 +132,6 @@ function App() {
       return
     }
     warn('')
-    setChoosing(false)
     void live.open()
   }
   const mac = settings?.platform === 'darwin'
@@ -175,7 +141,6 @@ function App() {
     select(undefined)
     open(panel)
     setOptions(false)
-    setChoosing(false)
     enterGateway('')
     warn('')
     setKey('')
@@ -185,8 +150,7 @@ function App() {
   useEffect(() => {
     void api.settings().then((info) => {
       configure(info)
-      if (!info.hasKey && !info.gateway) open('config')
-      else if (!info.hasKey && info.gateway && !usesGateway(model)) setModel(haiku)
+      if (!info.hasKey) open('config')
     })
     const unsubscribe = api.onProgress((e) => {
       if (!busy.current) return
@@ -226,7 +190,6 @@ function App() {
       }
       if (e.key !== 'Escape') return
       if (running || audioActive) halt()
-      else if (choosing) setChoosing(false)
       else if (options) setOptions(false)
       else if (panel === 'history' && selected) select(undefined)
       else if (panel !== 'home') change('home')
@@ -264,13 +227,10 @@ function App() {
     finish(undefined)
     setRunning(true)
     warn('')
-    setChoosing(false)
     const result = await turns.submit({
       task: text,
       language,
-      model,
-      reasoning,
-      vision,
+      ...desktopMode,
       followUp,
     })
     if (!result) return
@@ -298,14 +258,12 @@ function App() {
   }
   function reset() {
     setOptions(false)
-    setVision(false)
     finish(undefined)
     log([])
     expand(false)
     edit('')
     remember('')
     api.clear()
-    setChoosing(false)
     warn('')
     requestAnimationFrame(() => prompt.current?.focus())
   }
@@ -357,8 +315,8 @@ function App() {
         <p>
           {gateway
             ? t(
-                'Für Haiku, Luna und Spracheingabe. Bei Gateway-Modellen gehen Aufträge und freigegebene Fensterinhalte über Vercel an das Modell.',
-                'For Haiku, Luna and voice input. Gateway models receive tasks and shared window content through Vercel.',
+                'Für Spracheingabe. Fensterbilder gehen an DeepSeek Flash.',
+                'For voice input. Window images go to DeepSeek Flash.',
               )
             : t(
                 'DeepSeek erhält Aufträge, sichtbare App-Namen und Inhalte der verwendeten Fenster. Glide führt Aktionen ohne Rückfrage aus.',
@@ -408,20 +366,9 @@ function App() {
               Glide
             </div>
             <div className="rule" />
-            <button
-              className="model"
-              data-action="model"
-              disabled={busyUI}
-              title={t('Modell und Denkstufe', 'Model and reasoning') + ' · ' + model}
-              aria-expanded={choosing}
-              onClick={() => {
-                setChoosing(!choosing)
-                setOptions(false)
-              }}
-            >
-              <span>{running && lastModel ? lastModel : modelLabel}</span>
-              {!busyUI && <ChevronDown />}
-            </button>
+            <div className="model" title={modelLabel}>
+              <span>{running ? lastModel : modelLabel}</span>
+            </div>
           </>
         ) : (
           <>
@@ -530,60 +477,6 @@ function App() {
         </section>
       ) : (
         <section className="workspace">
-          {choosing && (
-            <div className="modelMenu">
-              <div className="plannerChoices" role="group" aria-label={t('Modell', 'Model')}>
-                {(Object.keys(models) as (keyof typeof models)[]).map((id) => (
-                  <button
-                    key={id}
-                    data-model={id}
-                    aria-pressed={model === id}
-                    title={models[id] + ' · ' + (usesGateway(id) ? 'Vercel AI Gateway' : 'DeepSeek')}
-                    onClick={() => setModel(id)}
-                  >
-                    <span>{models[id]}</span>
-                    {model === id && <Check size={14} aria-hidden="true" />}
-                  </button>
-                ))}
-              </div>
-              <div className="row">
-                <strong>{t('Denkstufe', 'Reasoning')}</strong>
-                <div className="segment">
-                  {levels.map((level) => (
-                    <button
-                      key={level}
-                      data-reasoning={level}
-                      aria-pressed={reasoning === level}
-                      onClick={() => setReasoning(level)}
-                    >
-                      {levelName[level]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <p>
-                {gatewayModel
-                  ? !settings?.gateway
-                    ? t(
-                        'Vercel AI Gateway-Schlüssel in den Einstellungen hinzufügen.',
-                        'Add a Vercel AI Gateway key in Settings.',
-                      )
-                    : model === lunaFast
-                      ? t(
-                          'Vercel AI Gateway · Fast kostet pro Token doppelt so viel wie Luna.',
-                          'Vercel AI Gateway · Fast costs twice as much per token as Luna.',
-                        )
-                      : t(
-                          'Über Vercel AI Gateway · Unterstützt Fensterbilder.',
-                          'Via Vercel AI Gateway · Supports window images.',
-                        )
-                  : t(
-                      'Auto wählt Flash oder Pro. Bei Fensterbildern nutzt DeepSeek Flash.',
-                      'Auto selects Flash or Pro. DeepSeek uses Flash for window images.',
-                    )}
-              </p>
-            </div>
-          )}
           {hasSession && (
             <div className="activity">
               <div className="row status" role="status">
@@ -689,7 +582,6 @@ function App() {
             <textarea
               ref={prompt}
               autoFocus
-              onFocus={() => setChoosing(false)}
               rows={1}
               maxLength={4000}
               readOnly={push.active}
@@ -721,13 +613,12 @@ function App() {
           {!compact && (
             <div className="row controls">
               <button
-                className={'optionsToggle' + (vision ? ' enabled' : '')}
+                className="optionsToggle"
                 title={t('Zugriffsoptionen', 'Access options')}
                 disabled={busyUI}
                 aria-expanded={options}
                 onClick={() => {
                   setOptions(!options)
-                  setChoosing(false)
                 }}
               >
                 <SlidersHorizontal />
@@ -825,18 +716,10 @@ function App() {
                   'Hands-free instead of hold · ElevenLabs Live',
                 )}
               </label>
-              <label>
-                <input
-                  type="checkbox"
-                  disabled={busyUI}
-                  checked={vision}
-                  onChange={(e) => setVision(e.target.checked)}
-                />
-                {t(
-                  'Bei jedem Schritt Fensterbild teilen und Bildklicks erlauben',
-                  'Share the window image at every step and allow visual clicks',
-                )}
-              </label>
+              <p>{t(
+                'Vision ist immer aktiv. Glide teilt das aktuelle Fensterbild mit dem Modell.',
+                'Vision is always on. Glide shares the current window image with the model.',
+              )}</p>
             </div>
           )}
         </section>

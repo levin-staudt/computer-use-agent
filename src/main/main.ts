@@ -132,7 +132,8 @@ async function start(input: unknown): Promise<Result> {
         cost = value
       },
       frames: electronFrames,
-      beforeInput(bounds) {
+      beforeInput(bounds, captureOnly) {
+        if (captureOnly) return avoidance?.beforeAction(bounds)
         driving = true
         const release = avoidance?.beforeAction(bounds)
         return () => {

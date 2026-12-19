@@ -622,3 +622,111 @@ test('address bar shortcuts tolerate a changing page, Return and lost focus stil
   await assert.rejects(press.run({ key }, signal))
   assert.equal(calls.filter((c) => c.argv[0] === 'press').length, 1)
 })
+
+test('text editors can reach the end of the document without replacing existing content', async () => {
+  const end = process.platform === 'darwin' ? 'cmd+down' : 'ctrl+end'
+  const editor = fake('TextEdit')
+  await editor.observe()
+  await editor.tool('press').run({ key: end }, signal)
+  assert.equal(editor.calls.at(-1)?.argv[1], end)
+  const other = fake('Chrome')
+  await other.observe()
+  await assert.rejects(other.tool('press').run({ key: end }, signal))
+})
+
+test('CSV document input rejects uneven rows before delivery and accepts quoted decimal commas', async () => {
+  const { tool, data, observe, calls } = fake()
+  data.windows[0].title = 'ledger.csv'
+  await observe()
+  await assert.rejects(tool('type').run({ ref: field, text: 'id,total\nabc,31,45' }, signal), /CSV/)
+  assert.ok(!calls.some((c) => c.argv[0] === 'type'))
+  for (const text of ['id,total\nabc,"31,45"', 'id;total\nabc;31,45', 'id,total\n"a""b, c",31.45']) {
+    await observe()
+    await tool('type').run({ ref: field, text }, signal)
+    assert.equal(calls.at(-1)?.input, text)
+  }
+})
+
+test('long editor sidebars cannot hide the focused document or selected tree item', async () => {
+  const { data, observe } = fake('Code')
+  data.snapshot.tree = {
+    role: 'window',
+    children: [
+      ...Array.from({ length: 180 }, (_, i) => ({ role: 'button', name: 'Sidebar ' + i + 'x'.repeat(90) })),
+      { role: 'treeitem', name: 'Selected report', states: ['selected'], ref_id: ref, bounds },
+      { role: 'textfield', name: 'Report body', states: ['focused'], ref_id: field, bounds },
+    ],
+  }
+  const { text } = await observe()
+  assert.match(text, /Selected report/)
+  assert.match(text, /Report body/)
+  assert.match(text, /Ausschnitt/)
+  assert.ok(text.length < 10500)
+})
+
+test('browser autocomplete accepts short search terms as paced, headed input', async () => {
+  const { data, calls, tool, observe } = fake('Google Chrome')
+  data.snapshot.tree = { role: 'combobox', name: 'Origin', ref_id: field, bounds, available_actions: ['TypeText'] }
+  await observe()
+  await tool('type').run({ ref: field, text: 'München' }, signal)
+  const call = calls.at(-1)!
+  assert.equal(call.input, 'München')
+  assert.ok(call.argv.includes('--interval-ms'))
+  assert.ok(call.argv.includes('--headed'))
+})
+
+test('a focused zero-width editor caret accepts text only after a stable focus recheck, never clicks', async () => {
+  for (const change of ['none', 'blur', 'move']) {
+    const { data, calls, tool, observe } = fake('Code')
+    const caret = { ...bounds, width: 0 }
+    const input = {
+      role: 'textfield', name: 'draft.md', value: '\n', ref_id: field,
+      bounds: caret, states: ['focused'], available_actions: ['TypeText'],
+    }
+    data.snapshot.tree = input
+    await observe()
+    assert.throws(() => tool('click').approval!({ ref: field }))
+    if (change === 'blur') input.states = []
+    if (change === 'move') caret.x += 10
+    const action = tool('type').run({ ref: field, text: 'Notes' }, signal)
+    if (change === 'none') {
+      await action
+      assert.equal(calls.at(-1)?.input, 'Notes')
+      assert.ok(calls.at(-1)?.argv.includes('--headed'))
+    } else await assert.rejects(action)
+    assert.equal(calls.filter((c) => c.argv[0] === 'type').length, change === 'none' ? 1 : 0)
+  }
+})
+
+test('browser close button of the native window is distinct from a website dialog', async () => {
+  const { data, observe } = fake('Google Chrome')
+  data.snapshot.tree = { role: 'window', children: [
+    { role: 'webarea', children: [{ role: 'button', name: 'Close', ref_id: field, bounds }] },
+    { role: 'button', name: 'Close', ref_id: ref, bounds },
+  ] }
+  const { text } = await observe()
+  assert.match(text, /@s123:e1.*window control/i)
+  assert.doesNotMatch(text, /@s123:e3.*window control/i)
+})
+
+test('Finder rows identify a file by its name column even when AX names the row by metadata', async () => {
+  const { data, observe } = fake('Finder')
+  data.snapshot.tree = {
+    role: 'treeitem', ref_id: ref, name: 'Yesterday, 3 MB', states: ['selected'],
+    children: [{ role: 'cell', children: [
+      { role: 'image' },
+      { role: 'textfield', ref_id: field, value: 'Design.png' },
+    ] }],
+  }
+  assert.match((await observe()).text, /"treeitem","Design.png"/)
+})
+
+test('Finder only replaces the selected basename and never duplicates the extension', async () => {
+  const { replacement } = await import('../src/core/mac-text')
+  assert.equal(replacement('photo.png', 'photo', 'summer.png'), 'summer')
+  assert.equal(replacement('photo.png', 'photo', 'summer'), 'summer')
+  assert.equal(replacement('Folder', 'Folder', 'Summer'), 'Summer')
+  assert.equal(replacement('photo.png', 'pho', 'x'), undefined)
+  assert.equal(replacement('photo.png', '', 'x'), undefined)
+  assert.equal(replacement('Folder', 'Folder', '../Another'), undefined)
+})

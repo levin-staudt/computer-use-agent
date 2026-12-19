@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import type { taskPolicy } from './session'
 import { Unverified, windowState } from './observation'
 import { browserFamily, browserShortcut } from './platform'
+import { finderEditor, macText, replacement } from './mac-text'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -19,7 +20,7 @@ export interface InputBounds {
   width: number
   height: number
 }
-type BeforeInput = (bounds: InputBounds) => (() => void) | void
+type BeforeInput = (bounds: InputBounds, captureOnly?: boolean) => (() => void) | void
 
 let resolvedNative: { binary: string; helper?: string } | undefined
 
@@ -191,6 +192,28 @@ const text = z
   .refine((s) => !/^\s*(javascript|data|vbscript|shell|powershell|ms-settings|file):/i.test(s))
 const click = z.strictObject({ ref })
 const typeText = z.strictObject({ ref, text })
+
+// Check complete, multi-row CSV input before typing. Never rewrite user data.
+function checkTable(text: string) {
+  const rows = text.trimEnd().split(/\r?\n/)
+  if (rows.length < 2) return
+  const width = (row: string, separator: string) => {
+    let columns = 1
+    let quoted = false
+    for (const char of row) {
+      if (char === '"') quoted = !quoted
+      if (!quoted && char === separator) columns++
+    }
+    return quoted ? undefined : columns
+  }
+  const separator = (width(rows[0], ';') ?? 0) > 1 ? ';' : ','
+  const expected = width(rows[0], separator)
+  if (!expected || expected < 2) return
+  const widths = rows.filter(Boolean).map((row) => width(row, separator))
+  // A quoted field may span physical lines. Leave such input to the editor.
+  if (!widths.includes(undefined) && widths.some((n) => n !== expected))
+    throw new Error('CSV mit unterschiedlicher Spaltenzahl. Bei Dezimalkommas Semikolon als Trennzeichen verwenden oder Werte in Anführungszeichen setzen.')
+}
 const snapshot = z.strictObject({ includeText: z.boolean().optional() })
 const empty = z.strictObject({})
 const rectangle = z.object({
@@ -248,7 +271,8 @@ const node = z.object({
   children: z.array(z.unknown()).default([]),
 })
 
-type Control = { label: string; node: z.infer<typeof node> }
+const caretRect = rectangle.extend({ width: z.literal(0) })
+type Control = { fileName?: string; label: string; node: z.infer<typeof node>; caret?: z.infer<typeof caretRect> }
 function summarize(data: unknown, target: WindowInfo, positions = false) {
   const app = target.app_name
   const refs = new Map<string, Control>()
@@ -270,11 +294,7 @@ function summarize(data: unknown, target: WindowInfo, positions = false) {
   const rows: { text: string; id?: string; rank: number }[] = []
   let length = 0
   let truncated = !result.complete
-  function visit(raw: unknown) {
-    if (!browser && length >= 10000) {
-      truncated = true
-      return
-    }
+  function visit(raw: unknown, parent?: string, fileName?: string) {
     const n = node.parse(raw)
     if (n.states.some((s) => /^(hidden|offscreen|invisible)$/i.test(s))) return
     if (
@@ -284,14 +304,26 @@ function summarize(data: unknown, target: WindowInfo, positions = false) {
       if (n.states.includes('focused')) protectedFocus = true
       return
     }
+    // Finder list rows can be named only by date, size and kind. The
+    // displayed filename is in the first column, also the drag handle.
+    if (app === 'Finder' && n.role === 'treeitem') {
+      const first = node.safeParse(n.children[0]).data
+      const names = first?.role === 'cell' ? first.children
+        .map((child) => node.safeParse(child).data)
+        .filter((child) => child?.role === 'textfield' && child.value &&
+          !child.states.some((s) => /hidden|offscreen|invisible|secure|protected/i.test(s))) : []
+      fileName = names.length === 1 ? names[0]?.value : undefined
+      if (fileName) n.name = fileName
+    }
     if (n.states.includes('focused') && n.bounds) focusedBounds = n.bounds
     if (
+      !(app === 'Finder' && n.role === 'cell' && parent === 'treeitem') &&
       n.states.includes('selected') &&
       /^(?:row|cell|listitem|treeitem|icon|item|tablecell|outlineitem|file)$/i.test(
         n.role.replace(/[-_ ]/g, ''),
       )
     ) {
-      selection.push(n.name || n.value || '')
+      selection.push(fileName || n.name || n.value || '')
     }
     const id = n.ref_id
     if (id && (!ref.safeParse(id).success || !id.startsWith('@' + result.snapshot_id + ':e'))) {
@@ -316,27 +348,40 @@ function summarize(data: unknown, target: WindowInfo, positions = false) {
         n.value?.slice(0, prose ? 2000 : 600),
         ...n.states,
         ...n.available_actions,
+        ...(parent === 'window' && n.role === 'button' && /^(close|schließen|minimize|minimieren|full screen|vollbild)$/i.test(n.name ?? '')
+          ? ['Window control'] : []),
         ...(center?.every((v) => v >= 0 && v < 1000) ? [center] : []),
       ])
       if (id) {
         if (refs.has(id)) throw new Error('Mehrdeutiger Elementverweis.')
         const label = n.role + ' ' + JSON.stringify(n.name?.slice(0, 120) || id)
-        refs.set(id, { label, node: n })
+        // Monaco exposes the active insertion point as a zero-width field.
+        // Keep it separate from clickable geometry and never synthesize bounds.
+        const caret = !n.bounds && n.role === 'textfield' && n.states.includes('focused') &&
+          n.available_actions.includes('TypeText') && /^(code|visual studio code)$/i.test(app)
+          ? caretRect.safeParse((raw as Args).bounds).data : undefined
+        refs.set(id, { label, node: n, caret, fileName })
       }
-      const rank =
-        n.states.includes('focused') || n.available_actions.includes('TypeText') ? 2 : prose ? 1 : 0
+      const rank = n.states.includes('focused') ? 4
+        : n.available_actions.includes('TypeText') || n.states.includes('selected') ? 3
+        : !browser && /^(treeitem|outlineitem|file|textfield|textarea)$/i.test(n.role) ? 2
+        : prose ? 1 : 0
       rows.push({ text: row, id, rank })
       length += row.length
     }
-    n.children.forEach(visit)
+    n.children.forEach((child, i) =>
+      visit(child, n.role, n.role === 'treeitem' && i !== 0 ? undefined : fileName),
+    )
   }
   visit(result.tree)
-  // Long browser sidebars can precede the entire conversation. Reserve space
-  // for editable controls and recent prose, then restore accessibility order.
-  if (browser && length > 10000) {
+  // Long sidebars may precede the focused editor. Budget after scanning so
+  // that late inputs and selections survive. Preserve original display order.
+  if (length + rows.length > 10000) {
     truncated = true
     let remaining = 10000
-    for (const row of [...rows].reverse().sort((a, b) => b.rank - a.rank)) {
+    const priority = [...rows]
+    if (browser) priority.reverse()
+    for (const row of priority.sort((a, b) => b.rank - a.rank)) {
       if (row.text.length + 1 <= remaining) remaining -= row.text.length + 1
       else {
         row.text = ''
@@ -374,6 +419,7 @@ function createDesktopTools(
   selected?: WindowInfo,
   policy?: ReturnType<typeof taskPolicy>,
   vision?: FrameCodec,
+  keyboardInput?: typeof macText,
 ) {
   const parsed = appName.safeParse(target)
   if (!parsed.success) throw new Error('Bitte einen gültigen App-Namen eingeben.')
@@ -404,6 +450,16 @@ function createDesktopTools(
     return shot.data
   }
   async function capture(w: WindowInfo, signal: AbortSignal) {
+    // X11 may refuse to capture a window partly covered by Glide.
+    const restore = process.platform === 'linux' ? beforeInput?.(w.bounds, true) : undefined
+    try {
+      if (restore) await delay(65, undefined, { signal })
+      return await captureWindow(w, signal)
+    } finally {
+      restore?.()
+    }
+  }
+  async function captureWindow(w: WindowInfo, signal: AbortSignal) {
     const data = await windowPng(w, signal)
     const frame = createHash('sha256').update(w.id).update(data).digest('hex').slice(0, 20)
     return { frame, data }
@@ -467,10 +523,15 @@ function createDesktopTools(
     if (current.title !== w.title || JSON.stringify(current.bounds) !== JSON.stringify(w.bounds))
       throw Error('Das Fenster hat sich verändert. Bitte erneut einlesen.')
   }
+  let pendingRename = false
+  let edit: { ref: string; value: string; selected: string; x: number; y: number } | undefined
+  let editor: Awaited<ReturnType<typeof finderEditor>> | undefined
   async function observe(includeText: boolean, signal: AbortSignal, fresh?: WindowInfo) {
     visual = undefined
     last = undefined
-    const w = fresh ?? (await foreground(signal, !pinned || returningFromApproval?.(), true))
+    edit = undefined
+    const rename = pendingRename && pinned && frames && keyboardInput && app === 'Finder'
+    const w = fresh ?? (rename ? await current(signal) : await foreground(signal, !pinned || returningFromApproval?.(), true))
     // Same foreground window, same observation cycle. Never combine a
     // background preview with a newer AX snapshot or another window.
     const [state, shot] = await Promise.all([
@@ -482,15 +543,36 @@ function createDesktopTools(
       frames && shot && !state.protectedFocus
         ? await frames.read(shot.frame, shot.data, signal).catch(() => undefined)
         : undefined
-    if (frames) await checkWindow(w, signal)
+    if (frames && !scene)
+      throw new Unverified('Kein aktuelles Fensterbild. Bitte Bildschirmaufnahme erlauben und das Fenster sichtbar lassen.')
+    if (rename && !w.is_focused) {
+      // The rename popup is a separate macOS window. Do not refocus its
+      // parent (that would dismiss the field), or enable other input in it.
+      editor ??= await finderEditor()
+      const field = editor(w.pid)
+      const rows = [...state.refs].filter(([, { node }]) => {
+        const b = node.bounds
+        return field && b && node.role === 'treeitem' && node.states.includes('selected') &&
+          field.x >= b.x && field.x < b.x + b.width && field.y >= b.y && field.y < b.y + b.height
+      })
+      const live = await current(signal)
+      if (!field || !field.selected || rows.length !== 1 || state.selection.length !== 1 ||
+          live.title !== w.title || JSON.stringify(live.bounds) !== JSON.stringify(w.bounds) ||
+          JSON.stringify(editor(w.pid)) !== JSON.stringify(field))
+        throw Error('Das freigegebene Fenster ist nicht im Vordergrund.')
+      edit = { ref: rows[0][0], ...field }
+      state.text += '\nFinder rename active. Use desktop_type on row ' + edit.ref +
+        ' with the new name. Return is automatic. Current name: ' + JSON.stringify(field.value)
+    } else {
+      pendingRename = false
+      if (frames) await checkWindow(w, signal)
+    }
     last = state
     if (scene) visual = { frame: scene.frame, window: w, observation: state }
     return {
-      text:
-        (selected
-          ? last.text + '\nAvailable keyboard shortcuts: ' + [...new Set(keys)].join(', ')
-          : last.text) +
-        (frames && !scene ? '\nFensterbild nicht verfügbar. Glide nutzt die Bedienungshilfen.' : ''),
+      text: selected
+        ? last.text + '\nAvailable keyboard shortcuts: ' + [...new Set(keys)].join(', ')
+        : last.text,
       observed: true,
       ...(scene ? { scene } : {}),
     }
@@ -536,6 +618,7 @@ function createDesktopTools(
     bounds: z.infer<typeof rectangle> | undefined,
     argv: string[],
     input?: string,
+    insert?: (pid: number, value: string) => void,
   ) {
     signal.throwIfAborted()
     const restore = bounds && beforeInput?.(bounds)
@@ -543,7 +626,8 @@ function createDesktopTools(
       if ((await foreground(signal)).title !== expected.title)
         throw new Error('Element oder Fenster geändert. Bitte neu einlesen.')
       signal.throwIfAborted()
-      await run(argv, signal, input)
+      if (insert && input) insert(expected.pid, input)
+      else await run(argv, signal, input)
       return done
     } finally {
       restore?.()
@@ -552,10 +636,14 @@ function createDesktopTools(
   function mutation(write: boolean): Tool {
     function parse(args: Args) {
       const { ref, text } = write ? typeText.parse(args) : { ...click.parse(args), text: undefined }
-      const { node, label } = lookup(ref)
-      if (!node.bounds || node.states.includes('disabled')) throw new Error('Element nicht bedienbar.')
+      const { node, label, caret } = lookup(ref)
+      if (text && /\.csv(?:\s+[—–-].*)?$/i.test(last!.target.title ?? '') &&
+          /^(textedit|notepad|editor|gedit|mousepad|text editor|code|visual studio code)$/i.test(normalize(app)))
+        checkTable(text)
+      if ((!node.bounds && !(write && caret)) || node.states.includes('disabled'))
+        throw new Error('Element nicht bedienbar.')
       if (
-        write &&
+        write && edit?.ref !== ref &&
         !/^(?:text(?:field|area|box|edit)?|edit|entry|search(?:box|field)?|combobox|document|editabletext)$/i.test(
           node.role.replace(/[-_ ]/g, ''),
         )
@@ -569,7 +657,10 @@ function createDesktopTools(
       // retry a dispatched click, or guess a coordinate through an overlay.
       const keyboard =
         !write && chromium && /^(button|link)$/.test(node.role) && node.available_actions.includes('SetFocus')
-      return { ref, text, label, bounds: node.bounds, keyboard }
+      const autocomplete =
+        browser && node.role === 'combobox' && node.available_actions.includes('TypeText') &&
+        text && text.length <= 64 && !text.includes('\n')
+      return { ref, text, label, bounds: node.bounds, keyboard, autocomplete, caret, node }
     }
     const field = { ref: { type: 'string', description: 'Exact ref from the latest desktop_snapshot' } }
     return {
@@ -583,7 +674,7 @@ function createDesktopTools(
       approval(args) {
         const { ref, text, label, bounds, keyboard } = parse(args)
         const duplicate = [...last!.refs].some(([id, c]) => id !== ref && c.label === label)
-        const location = duplicate ? ' (x ' + bounds.x + ', y ' + bounds.y + ')' : ''
+        const location = duplicate && bounds ? ' (x ' + bounds.x + ', y ' + bounds.y + ')' : ''
         return (
           app +
           ' · ' +
@@ -597,11 +688,51 @@ function createDesktopTools(
         )
       },
       async run(args, signal) {
-        const { ref, text, bounds, keyboard, label } = parse(args)
+        const { ref, text, bounds, keyboard, label, autocomplete, caret, node } = parse(args)
         const values = [...last!.refs.values()].flatMap(({ node }) => (node.value ? [node.value] : []))
         const expected = last!.target
         last = undefined
+        if (edit) {
+          const field = edit
+          const next = text && replacement(field.value, field.selected, text)
+          if (!write || field.ref !== ref || !next || !editor || !keyboardInput)
+            throw Error('Bitte nur den neuen Namen für die ausgewählte Zeile eingeben.')
+          const insert = await keyboardInput()
+          const live = await current(signal)
+          const { ref: _, ...original } = field
+          if (live.is_focused || live.title !== expected.title ||
+              JSON.stringify(live.bounds) !== JSON.stringify(expected.bounds) ||
+              JSON.stringify(editor(live.pid)) !== JSON.stringify(original))
+            throw Error('Element oder Fenster geändert. Bitte neu einlesen.')
+          signal.throwIfAborted()
+          insert(live.pid, next)
+          await delay(120, undefined, { signal })
+          const typed = editor(live.pid)
+          if (!typed || typed.value !== next + field.value.slice(field.selected.length) ||
+              Math.abs(typed.x - field.x) > 2 || Math.abs(typed.y - field.y) > 2)
+            throw new Unverified('Bitte prüfe den eingegebenen Dateinamen.')
+          signal.throwIfAborted()
+          insert(live.pid, '', true)
+          pendingRename = false
+          edit = undefined
+          await delay(180, undefined, { signal })
+          return done
+        }
         const w = await foreground(signal, returningFromApproval?.())
+        if (write && caret) {
+          const insert = keyboardInput && text && text.length <= 128 && !/[\r\n]/.test(text)
+            ? await keyboardInput() : undefined
+          const current = await scan(w, true, signal)
+          const candidates = [...current.refs].filter(([, c]) => c.caret)
+          const [id, fresh] = candidates[0] ?? []
+          const { x, y, width, height } = w.bounds
+          if (current.protectedFocus || candidates.length !== 1 || !id || !fresh ||
+              JSON.stringify(fresh.caret) !== JSON.stringify(caret) || fresh.node.states.includes('disabled') ||
+              fresh.node.name !== node.name || fresh.node.value !== node.value ||
+              caret.x < x || caret.x >= x + width || caret.y < y || caret.y + caret.height > y + height)
+            throw new Error('Texteinfügemarke geändert. Bitte neu einlesen.')
+          return deliver(signal, expected, caret, ['type', id, '--stdin', '--headed'], text, insert)
+        }
         const live = await position(ref, w, signal)
         if (JSON.stringify(live) !== JSON.stringify(bounds))
           throw new Error('Element oder Fenster geändert. Bitte neu einlesen.')
@@ -622,7 +753,9 @@ function createDesktopTools(
           return deliver(signal, expected, live, ['press', 'return', '--window-id', w.id, '--headed'])
         }
         if (!write) beforeClick()
-        const argv = write ? ['type', ref, '--stdin', '--headed'] : ['click', ref, '--headed']
+        const argv = write
+          ? ['type', ref, '--stdin', '--headed', ...(autocomplete ? ['--interval-ms', '45'] : [])]
+          : ['click', ref, '--headed']
         return deliver(signal, expected, live, argv, text)
       },
     }
@@ -647,6 +780,10 @@ function createDesktopTools(
       ? /^(?:windows )?(?:file )?explorer$/i
       : /^(?:files|dateien|nautilus|dolphin|thunar|nemo|caja)$/i
   if (fileManager.test(normalize(app))) keys.push(trash)
+  const projectEditor = /^(code|visual studio code)$/i.test(normalize(app))
+  if (projectEditor && mac) keys.push('f2')
+  if (projectEditor || /^(textedit|notepad|editor|gedit|mousepad|text editor)$/i.test(normalize(app)))
+    keys.push(mac ? 'cmd+down' : 'ctrl+end')
   const browser = browserFamily(app)
   if (browser) {
     keys.push(modifier + 'l', modifier + 't', modifier + 'f', mac ? 'cmd+shift+j' : 'ctrl+j')
@@ -661,7 +798,7 @@ function createDesktopTools(
     if (!last || last.protectedFocus) throw new Error('Zuerst das aktive Fenster prüfen.')
     if (key === trash && (!last.selection.length || last.selection.some((s) => !s.trim()) || last.truncated))
       throw new Error('Auswahl nicht eindeutig erkennbar.')
-    if (fileManager.test(normalize(app))) policy?.beforeKey(key, last.selection)
+    if (fileManager.test(normalize(app)) && !(mac && key === 'return')) policy?.beforeKey(key, last.selection)
     return { key, previous: last }
   }
   const tools: Tool[] = [
@@ -737,13 +874,15 @@ function createDesktopTools(
               JSON.stringify(fresh.selection) !== JSON.stringify(previous.selection)))
         )
           throw new Error('Fenster oder Auswahl geändert. Bitte neu einlesen.')
-        return deliver(signal, previous.target, fresh.focusedBounds, [
+        const result = await deliver(signal, previous.target, fresh.focusedBounds, [
           'press',
           key,
           '--window-id',
           w.id,
           '--headed',
         ])
+        pendingRename = app === 'Finder' && (key === 'cmd+shift+n' || key === 'return')
+        return result
       },
     },
     {
@@ -886,16 +1025,18 @@ function createDesktopTools(
       } else if ('ref' in a) {
         start = end = await center(a.ref)
       } else {
-        const source = previous.refs.get(a.from)?.node
-        const dest = previous.refs.get(a.to)?.node
+        const source = previous.refs.get(a.from)
+        const dest = previous.refs.get(a.to)
         if (!source || !dest) throw stale()
+        const from = source.fileName || source.node.name
+        const to = dest.fileName || dest.node.name
         if (fileManager.test(normalize(app))) {
           if (
-            !source.name ||
-            !dest.name ||
+            !from ||
+            !to || from === to ||
             previous.truncated ||
-            previous.selection.some((name) => name !== source.name) ||
-            /trash|papierkorb|recycle bin/i.test(dest.name)
+            previous.selection.some((name) => name !== from) ||
+            /trash|papierkorb|recycle bin/i.test(to)
           )
             throw stale()
         }
@@ -1196,7 +1337,8 @@ export async function beginComputer(
     deselect()
     if (!w.is_focused) await execute(['focus-window', '--window-id', w.id, '--headed'], stop)
     stop.throwIfAborted()
-    const adapter = createDesktopTools(w.app_name, execute, undefined, beforeInput, w, policy, vision)
+    const keyboardInput = process.platform === 'darwin' && run === invoke ? macText : undefined
+    const adapter = createDesktopTools(w.app_name, execute, undefined, beforeInput, w, policy, vision, keyboardInput)
     // Only reuse the immediately preceding live lookup. A focus command
     // invalidates that observation, so its result needs another foreground check.
     const result = await adapter.observe(true, stop, w.is_focused ? w : undefined)

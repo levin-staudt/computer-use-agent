@@ -3,7 +3,7 @@
 export function desktopContext(platform: NodeJS.Platform = process.platform) {
   switch (platform) {
     case 'darwin':
-      return 'macOS (darwin) · Command (cmd), Option (alt), Finder, TextEdit. In Finder Return renames, cmd+o opens. Use cmd+l in browsers.'
+      return 'macOS (darwin) · Command (cmd), Option (alt), Finder, TextEdit. In Finder Return renames or confirms, cmd+shift+n creates a folder, cmd+o opens. Use dates visible in filenames when unambiguous. For drag use filename refs for both file and folder. Use cmd+l in browsers.'
     case 'win32':
       return 'Windows (win32) · Control (ctrl), File Explorer, Notepad. Use ctrl+l in browsers and Return to open a selected file.'
     case 'linux':

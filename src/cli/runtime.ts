@@ -1,29 +1,27 @@
 import { nodeFrames, type FrameCodec } from '../core/frames'
-import { plannerModels, usesGateway } from '../core/models'
+import { desktopMode, plannerModels } from '../core/models'
 import { PartialResult, Unverified } from '../core/observation'
 import { z } from 'zod'
 import { plan } from '../brain/client'
 import { beginComputer, type InputBounds } from '../core/desktop'
-import { foregroundApp } from '../core/foreground'
 import { Conversation, permitted, taskPolicy } from '../core/session'
 import type { Step, Tool } from '../core/types'
 import type { Progress, Result } from '../shared'
-import { instantOpen, instantTarget, route } from './routing'
 
 export const request = z.strictObject({
   language: z.enum(['de', 'en']).default('de'),
   task: z.string().trim().min(1).max(4000),
   model: z.enum(['auto', ...plannerModels]),
   reasoning: z.enum(['off', 'low', 'high', 'max']),
-  vision: z.boolean(),
+  vision: z.boolean().optional(),
   followUp: z.boolean(),
-})
+}).transform((input) => ({ ...input, ...desktopMode }))
 
 interface Host {
   cost?(cost: import('../core/cost').Cost): void
   key(gateway: boolean): Promise<string>
   progress(event: Progress): void
-  beforeInput?(bounds: InputBounds): (() => void) | void
+  beforeInput?(bounds: InputBounds, captureOnly?: boolean): (() => void) | void
   ready?(): void
   frames?: FrameCodec
 }
@@ -49,8 +47,7 @@ export class Glide {
       signal.throwIfAborted()
       const parsed = request.safeParse(input)
       if (!parsed.success) throw Error('Ungültiger Auftrag oder Modellwahl.')
-      const { task, language, vision, followUp } = parsed.data
-      const { model, reasoning } = route(parsed.data.model, parsed.data.reasoning, vision, task)
+      const { task, language, vision, followUp, model, reasoning } = parsed.data
       if (!followUp) this.downloads.clear()
       turn = this.conversation.begin('desktop', task, followUp)
       const emit = (step: Step) => host.progress({ entry: { ...step, ms: elapsed() } })
@@ -63,11 +60,9 @@ export class Glide {
           host.beforeInput,
           (name) => emit({ kind: 'action', text: 'Fenster lesen · ' + name }),
           taskPolicy(task, this.downloads),
-          vision ? (host.frames ?? nodeFrames) : undefined,
+          host.frames ?? nodeFrames,
         )
-        tools = permitted(desktop.tools).filter(
-          (t) => vision || !['desktop_screenshot', 'desktop_inspect'].includes(t.name),
-        )
+        tools = permitted(desktop.tools)
         emit({ kind: 'action', text: 'Fenster suchen' })
         initialWindow = (await tools.find((t) => t.name === 'desktop_windows')!.run({}, signal)).text
       } catch (error) {
@@ -78,58 +73,27 @@ export class Glide {
         initialWindow = 'Desktop nicht verfügbar: ' + text
       }
       host.ready?.()
-      const target = instantTarget(task, process.platform)
-      const routeEvent = (local: boolean) =>
-        host.progress({
-          entry: { kind: 'plan', text: local ? 'Lokal' : model, ms: elapsed() },
-          engine: local ? 'local' : model,
-          reasoning,
-        })
-      let message: string
-      let opened: string | undefined
-      if (
-        target &&
-        (await instantOpen(
-          target,
-          initialWindow,
-          tools,
-          signal,
-          (step) => {
-            if (step.kind === 'action') routeEvent(true)
-            emit(step)
-          },
-          foregroundApp,
-        ))
-      ) {
-        const name = target.app === 'Chrome' ? 'Google Chrome' : target.app
-        opened = name
-        message =
-          language === 'en' ? name + ' is open and in front.' : name + ' ist geöffnet und im Vordergrund.'
-      } else {
-        routeEvent(false)
-        const gateway = usesGateway(model)
-        const key = await host.key(gateway)
-        signal.throwIfAborted()
-        if (!key)
-          throw Error(gateway ? 'Vercel AI Gateway-Schlüssel fehlt.' : 'DeepSeek-API-Schlüssel fehlt.')
-        message = await plan({
-          cost: host.cost,
-          key,
-          vision,
-          model,
-          reasoning,
-          task,
-          language,
-          tools,
-          signal,
-          emit,
-          history: turn.history,
-          continuation: desktop?.continuation(turn.previousWindow),
-          initialWindow,
-        })
-      }
+      host.progress({ entry: { kind: 'plan', text: model, ms: elapsed() }, engine: model, reasoning })
+      const key = await host.key(false)
       signal.throwIfAborted()
-      turn.finish(message, desktop?.selectedWindow() ?? (opened ? { app: opened } : undefined))
+      if (!key) throw Error('DeepSeek-API-Schlüssel fehlt.')
+      const message = await plan({
+        cost: host.cost,
+        key,
+        vision,
+        model,
+        reasoning,
+        task,
+        language,
+        tools,
+        signal,
+        emit,
+        history: turn.history,
+        continuation: desktop?.continuation(turn.previousWindow),
+        initialWindow,
+      })
+      signal.throwIfAborted()
+      turn.finish(message, desktop?.selectedWindow())
       return { status: 'done', message, ms: elapsed() }
     } catch (error) {
       if (signal.aborted)

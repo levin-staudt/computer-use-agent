@@ -1,4 +1,4 @@
-import { plannerModels } from '../core/models'
+import { desktopMode } from '../core/models'
 import { parseArgs } from 'node:util'
 import { Glide } from './runtime'
 import { explainFailure, localize } from '../i18n'
@@ -9,8 +9,8 @@ async function main() {
     options: {
       help: { type: 'boolean', short: 'h' },
       json: { type: 'boolean' },
-      model: { type: 'string', default: 'auto' },
-      reasoning: { type: 'string', default: 'low' },
+      model: { type: 'string', default: desktopMode.model },
+      reasoning: { type: 'string', default: desktopMode.reasoning },
       language: { type: 'string', default: 'de' },
       vision: { type: 'boolean' },
     },
@@ -18,9 +18,13 @@ async function main() {
   const task = positionals.join(' ').trim()
   if (values.help || !task) {
     console.log(
-      `glide [--json] [--vision] [--language de|en] [--model auto|${plannerModels.join('|')}] [--reasoning off|low|high|max] "Task"\nRequires a visible desktop. Set DEEPSEEK_API_KEY for DeepSeek or AI_GATEWAY_API_KEY for Gateway models. Ctrl+C or Escape in this terminal stops the run.`,
+      `glide [--json] [--language de|en] "Task"\nDeepSeek Flash · High · Vision always on. Requires a visible desktop, screen capture permission and DEEPSEEK_API_KEY. Ctrl+C or Escape in this terminal stops the run.`,
     )
     return values.help ? 0 : 2
+  }
+  if (values.model !== desktopMode.model || values.reasoning !== desktopMode.reasoning) {
+    console.error('Glide uses --model deepseek-flash --reasoning high with vision.')
+    return 2
   }
   const controller = new AbortController()
   const stop = () => controller.abort()
@@ -39,15 +43,12 @@ async function main() {
       {
         task,
         language: values.language,
-        vision: !!values.vision,
-        model: values.model,
-        reasoning: values.reasoning,
+        ...desktopMode,
         followUp: false,
       },
       controller.signal,
       {
-        key: async (gateway) =>
-          (gateway ? process.env.AI_GATEWAY_API_KEY : process.env.DEEPSEEK_API_KEY)?.trim() ?? '',
+        key: async () => process.env.DEEPSEEK_API_KEY?.trim() ?? '',
         progress: ({ entry, engine, reasoning }) =>
           output({ type: 'progress', ...entry, engine, reasoning }, localize(entry.text, lang)),
       },

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { instantTarget, route, instantOpen } from '../src/cli/routing'
+import { instantTarget, instantOpen } from '../src/cli/routing'
+import { request } from '../src/cli/runtime'
 import type { Tool } from '../src/core/types'
 
 test('only explicit complete opening goals qualify for local handling', () => {
@@ -17,11 +18,13 @@ test('only explicit complete opening goals qualify for local handling', () => {
   assert.equal(instantTarget('Öffne Safari', 'darwin')?.app, 'Safari')
   assert.equal(instantTarget('Open Explorer', 'win32')?.app, 'Explorer')
 })
-test('routing respects manual preference and keeps images away from Pro', () => {
-  assert.equal(route('deepseek-v4-pro', 'high', true, 'Hallo').model, 'deepseek-flash')
-  assert.equal(route('deepseek-v4-pro', 'high', false, 'Hallo').reasoning, 'high')
-  assert.equal(route('auto', 'low', false, 'Find my invoice and email it to Lucy').model, 'deepseek-v4-pro')
-  assert.equal(route('auto', 'low', false, 'Scroll down').model, 'deepseek-flash')
+test('old preferences cannot turn vision off or change the shared Flash High runtime', () => {
+  for (const model of ['auto', 'deepseek-v4-pro', 'deepseek-flash']) {
+    const input = request.parse({ task: 'Read this', model, reasoning: 'low', vision: false, followUp: false })
+    assert.equal(input.model, 'deepseek-flash')
+    assert.equal(input.reasoning, 'high')
+    assert.equal(input.vision, true)
+  }
 })
 test('instant commands require a single target and evidence, never repeat a launch', async () => {
   const match = instantTarget('Open Calculator', 'linux')!

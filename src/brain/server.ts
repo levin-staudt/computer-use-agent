@@ -94,6 +94,7 @@ process.once('message', (raw) => {
             if (socket.readyState === WebSocket.OPEN) socket.send(wire.encode('task.cost', cost))
           })
           void runAgent({
+            requireVision: true,
             onInferenceStart() {
               startedAt = Date.now()
               meter.begin()

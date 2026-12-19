@@ -26,6 +26,7 @@ export interface Step {
 export type DeepSeekModel = 'deepseek-flash' | 'deepseek-v4-pro'
 export type Reasoning = 'off' | 'low' | 'high' | 'max'
 export interface AgentOptions {
+  requireVision?: boolean
   model?: import('./models').PlannerModel
   reasoning?: Reasoning
   language?: Language

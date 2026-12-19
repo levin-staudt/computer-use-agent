@@ -652,3 +652,13 @@ test('a late image after stop cannot reach a planner or confirm a goal', async (
   assert.equal(bodies.length, 1)
   assert.doesNotMatch(bodies[0], /QUJD/)
 })
+
+test('required vision stops an AX-only session before any UI mutation', async (t) => {
+  const { options } = setup(t, [
+    [call('desktop_switch', { window: 'w1', goals: [{ kind: 'change', label: 'Edit' }] })],
+    [call('desktop_press', { key: 'return' })],
+  ])
+  const actions = chat(options, 'After', false)
+  await assert.rejects(runAgent({ ...options, requireVision: true }), /Fensterbild/)
+  assert.deepEqual(actions, [])
+})
