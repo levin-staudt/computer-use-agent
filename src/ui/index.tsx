@@ -1,4 +1,4 @@
-import { haiku, modelLabels as models, plannerModels, usesGateway, type PlannerModel } from '../core/models'
+import { haiku, lunaFast, modelLabels as models, plannerModels, usesGateway, type PlannerModel } from '../core/models'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -350,8 +350,8 @@ function App() {
         <p>
           {gateway
             ? t(
-                'Für Haiku, Push-to-Talk und Freisprechen. Bei Haiku gehen Aufträge und freigegebene Fensterinhalte über Vercel an das Modell.',
-                'For Haiku, push-to-talk and hands-free. Haiku receives tasks and shared window content through Vercel.',
+                'Für Haiku, Luna und Spracheingabe. Bei Gateway-Modellen gehen Aufträge und freigegebene Fensterinhalte über Vercel an das Modell.',
+                'For Haiku, Luna and voice input. Gateway models receive tasks and shared window content through Vercel.',
               )
             : t(
                 'DeepSeek erhält Aufträge, sichtbare App-Namen und Inhalte der verwendeten Fenster. Glide führt Aktionen ohne Rückfrage aus.',
@@ -525,15 +525,19 @@ function App() {
         <section className="workspace">
           {choosing && (
             <div className="modelMenu">
-              <div className="row">
-                <strong>{t('Modell', 'Model')}</strong>
-                <div className="segment">
-                  {(Object.keys(models) as (keyof typeof models)[]).map((id) => (
-                    <button key={id} data-model={id} aria-pressed={model === id} onClick={() => setModel(id)}>
-                      {id === 'auto' ? 'Auto' : id === 'deepseek-v4-pro' ? 'V4 Pro' : id === haiku ? 'Haiku 5.5' : 'Flash'}
-                    </button>
-                  ))}
-                </div>
+              <div className="plannerChoices" role="group" aria-label={t('Modell', 'Model')}>
+                {(Object.keys(models) as (keyof typeof models)[]).map((id) => (
+                  <button
+                    key={id}
+                    data-model={id}
+                    aria-pressed={model === id}
+                    title={models[id] + ' · ' + (usesGateway(id) ? 'Vercel AI Gateway' : 'DeepSeek')}
+                    onClick={() => setModel(id)}
+                  >
+                    <span>{models[id]}</span>
+                    {model === id && <Check size={14} aria-hidden="true" />}
+                  </button>
+                ))}
               </div>
               <div className="row">
                 <strong>{t('Denkstufe', 'Reasoning')}</strong>
@@ -551,10 +555,13 @@ function App() {
                 </div>
               </div>
               <p>
-                {t(
-                  'Auto wählt Flash oder Pro. Haiku nutzt deinen Vercel AI Gateway-Schlüssel und unterstützt Fensterbilder.',
-                  'Auto selects Flash or Pro. Haiku uses your Vercel AI Gateway key and supports window images.',
-                )}
+                {gatewayModel
+                  ? !settings?.gateway
+                    ? t('Vercel AI Gateway-Schlüssel in den Einstellungen hinzufügen.', 'Add a Vercel AI Gateway key in Settings.')
+                    : model === lunaFast
+                      ? t('Vercel AI Gateway · Fast kostet pro Token doppelt so viel wie Luna.', 'Vercel AI Gateway · Fast costs twice as much per token as Luna.')
+                      : t('Über Vercel AI Gateway · Unterstützt Fensterbilder.', 'Via Vercel AI Gateway · Supports window images.')
+                  : t('Auto wählt Flash oder Pro. Bei Fensterbildern nutzt DeepSeek Flash.', 'Auto selects Flash or Pro. DeepSeek uses Flash for window images.')}
               </p>
             </div>
           )}

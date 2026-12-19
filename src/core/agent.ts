@@ -105,6 +105,7 @@ async function complete(
   const { signal, key, tools, emit } = options
   const effort = options.reasoning === 'off' ? undefined : options.reasoning
   const gateway = usesGateway(options.model ?? 'auto')
+  const provider = gateway ? 'Vercel AI Gateway' : 'DeepSeek'
   const endpoint = gateway ? 'https://ai-gateway.vercel.sh/v1/chat/completions' : 'https://api.deepseek.com/chat/completions'
   const body = JSON.stringify({
     model: options.model ?? 'deepseek-flash',
@@ -170,42 +171,32 @@ async function complete(
             if (reasoning != null && reasoning <= completion) sample.usage.reasoning = reasoning
           }
         }
-        if (!parsed.success) throw new Error('DeepSeek hat keine gültige Antwort geliefert.')
+        if (!parsed.success) throw new Error(provider + ' hat keine gültige Antwort geliefert.')
         if (parsed.data.finish_reason === 'length')
           throw new Error('Antwort zu lang. Bitte teile den Auftrag auf.')
         if (parsed.data.finish_reason === 'content_filter')
-          throw new Error('DeepSeek hat die Anfrage abgelehnt.')
+          throw new Error(provider + ' hat die Anfrage abgelehnt.')
         return parsed.data.message
       }
       await response.body?.cancel()
-      if (response.status === 401) throw new Error('DeepSeek hat den API-Schlüssel abgelehnt.')
-      if (response.status === 402) throw new Error('Das DeepSeek-Guthaben reicht nicht aus.')
+      if (response.status === 401) throw new Error(provider + ' hat den API-Schlüssel abgelehnt.')
+      if (response.status === 402) throw new Error('Das ' + provider + '-Guthaben reicht nicht aus.')
       if (attempt || (response.status !== 429 && response.status < 500)) {
-        throw new Error(`DeepSeek-Anfrage fehlgeschlagen (HTTP ${response.status}).`)
+        throw new Error(`${provider}-Anfrage fehlgeschlagen (HTTP ${response.status}).`)
       }
     } catch (error) {
       signal.throwIfAborted()
       if (dispatched) throw new Error('Verbindung nach Aktionsstart unterbrochen. Zustand prüfen.')
-      if (gateway) {
-        if (timeout.aborted) throw new Error('Vercel AI Gateway hat nicht rechtzeitig geantwortet.')
-        if (error instanceof TypeError && attempt) throw new Error('Vercel AI Gateway ist nicht erreichbar.')
-        if (!(error instanceof TypeError)) {
-          if (error instanceof SyntaxError) throw new Error('Ungültige Antwort vom Vercel AI Gateway.')
-          if (error instanceof Error && error.message.includes('DeepSeek'))
-            throw new Error(error.message.replace('DeepSeek', 'Vercel AI Gateway'))
-          throw error
-        }
-      }
-      if (timeout.aborted) throw new Error('DeepSeek hat nicht rechtzeitig geantwortet.')
-      if (error instanceof SyntaxError) throw new Error('Unlesbare Antwort von DeepSeek.')
+      if (timeout.aborted) throw new Error(provider + ' hat nicht rechtzeitig geantwortet.')
+      if (error instanceof SyntaxError) throw new Error('Unlesbare Antwort von ' + provider + '.')
       if (!(error instanceof TypeError)) throw error
-      if (attempt) throw new Error('DeepSeek ist nicht erreichbar. Prüfe deine Verbindung.')
+      if (attempt) throw new Error(provider + ' ist nicht erreichbar. Prüfe deine Verbindung.')
     } finally {
       if (sample.responseBytes === undefined) sample.durationMs = performance.now() - start
       options.onInference?.(sample)
     }
     // Only the inference request is retried. Never replay a local action.
-    emit({ kind: 'warning', text: gateway ? 'Vercel AI Gateway ist ausgelastet oder offline. Neuer Versuch …' : 'DeepSeek ist ausgelastet oder offline. Neuer Versuch …' })
+    emit({ kind: 'warning', text: provider + ' ist ausgelastet oder offline. Neuer Versuch …' })
     await delay(options.retryDelayMs ?? 1000, undefined, { signal })
   }
 }

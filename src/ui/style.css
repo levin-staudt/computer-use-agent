@@ -387,6 +387,23 @@ kbd {
   min-height: 24px;
   padding: 0 9px;
 }
+.plannerChoices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  margin-bottom: 10px;
+}
+.plannerChoices button {
+  justify-content: space-between;
+  min-height: 31px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.plannerChoices button[aria-pressed='true'] {
+  color: var(--brand);
+  background: #f3f2ff;
+  border-color: #c9c4ff;
+}
 .model[aria-expanded='true'] {
   color: var(--brand);
   background: #f3f2ff;

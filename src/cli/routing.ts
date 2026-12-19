@@ -6,7 +6,7 @@ import type { Reasoning, Step, Tool } from '../core/types'
 export type Choice = PlannerModel | 'auto'
 
 export function route(choice: Choice, reasoning: Reasoning, vision: boolean, task: string) {
-  if (usesGateway(choice) && choice !== 'auto') return { model: choice, reasoning }
+  if (usesGateway(choice)) return { model: choice, reasoning }
   const simple =
     /^(?:scroll (?:up|down)|scrolle? (?:nach )?(?:oben|unten)|(?:next|previous|nächster|vorheriger) tab|(?:open|öffne|starte|launch) [\p{L}\d.-]+)[.!]?$/iu.test(
       task.trim(),

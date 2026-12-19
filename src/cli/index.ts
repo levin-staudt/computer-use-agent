@@ -1,3 +1,4 @@
+import { plannerModels } from '../core/models'
 import { parseArgs } from 'node:util'
 import { Glide } from './runtime'
 import { explainFailure, localize } from '../i18n'
@@ -17,7 +18,7 @@ async function main() {
   const task = positionals.join(' ').trim()
   if (values.help || !task) {
     console.log(
-      'glide [--json] [--vision] [--language de|en] [--model auto|deepseek-flash|deepseek-v4-pro|anthropic/claude-haiku-5.5] [--reasoning off|low|high|max] "Task"\nRequires a visible desktop. Set DEEPSEEK_API_KEY for DeepSeek or AI_GATEWAY_API_KEY for Gateway models. Ctrl+C or Escape in this terminal stops the run.',
+      `glide [--json] [--vision] [--language de|en] [--model auto|${plannerModels.join('|')}] [--reasoning off|low|high|max] "Task"\nRequires a visible desktop. Set DEEPSEEK_API_KEY for DeepSeek or AI_GATEWAY_API_KEY for Gateway models. Ctrl+C or Escape in this terminal stops the run.`,
     )
     return values.help ? 0 : 2
   }

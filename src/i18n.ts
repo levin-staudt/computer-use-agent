@@ -196,6 +196,11 @@ export function localizeApproval(text: string, language: Language): string {
 
 function message(text: string): string {
   if (Object.hasOwn(english, text)) return english[text]
+  if (text.includes('Vercel AI Gateway')) {
+    const direct = text.replace('Vercel AI Gateway', 'DeepSeek')
+    if (Object.hasOwn(english, direct) || /^DeepSeek-Anfrage fehlgeschlagen \(HTTP \d+\)\.$/.test(direct))
+      return message(direct).replace('DeepSeek', 'Vercel AI Gateway')
+  }
   const http = /^DeepSeek-Anfrage fehlgeschlagen \(HTTP (\d+)\)\.$/.exec(text)
   if (http) return `DeepSeek request failed (HTTP ${http[1]}).`
   const desktop = /^Desktop-Aktion fehlgeschlagen \(([A-Z_]+)\)\.$/.exec(text)
