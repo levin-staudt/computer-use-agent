@@ -296,3 +296,23 @@ test('inference telemetry reports real token counts and no prompt, keys or conte
   assert.deepEqual((samples[0] as { usage: unknown }).usage, { prompt: 120, completion: 10, cached: 64 })
   assert.doesNotMatch(JSON.stringify(samples), /PRIVAT|synthetic-key|Erledige/)
 })
+
+test('an app opened and selected in one step still detects a click without visible effect', async (t) => {
+  const { options, bodies } = setup(t, [[call('desktop_open')], [call('desktop_click')], 'Erfolg', 'Erfolg'])
+  const window = 'Files\n["@snap01:e1","button","Neuer Ordner"]'
+  let id = 1
+  options.tools = [
+    tool('desktop_windows', async () => ({ text: 'Visible windows' })),
+    tool('desktop_open', async () => ({
+      text: window,
+      observed: true,
+    })),
+    tool('desktop_click', async () => ({ text: 'OK' })),
+    tool('desktop_snapshot', async () => ({
+      text: 'Files\n["@snap0' + ++id + ':e1","button","Neuer Ordner"]',
+      observed: true,
+    })),
+  ]
+  await assert.rejects(runAgent(options), /bestätigt/)
+  assert.match(bodies[2], /Keine sichtbare Änderung/)
+})

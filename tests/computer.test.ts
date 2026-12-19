@@ -95,3 +95,70 @@ test('launch cannot replay blindly and listing windows does not reveal unique do
   assert.equal(calls.filter((c) => c[0] === 'launch').length, 1)
   await assert.rejects(run('open', { app, args: ['--example'] }))
 })
+
+// One model round trip fewer: the launch reply names the exact new window.
+// Select it only when it is live, focused and the sole window of its app.
+async function launching(extra: (wins: ReturnType<typeof frame>[]) => void = () => {}) {
+  const wins = [frame('a', 'Editor')]
+  const calls: string[][] = []
+  const opened = { ...frame('n', 'nautilus'), is_focused: true }
+  const computer = await beginComputer(signal, async (argv: string[]) => {
+    calls.push(argv)
+    const id = argv[argv.indexOf('--window-id') + 1]
+    if (argv[0] === 'session') return { session_id: 'desktop1' }
+    if (argv[0] === 'list-windows') return wins
+    if (argv[0] === 'launch') {
+      wins.forEach((w) => (w.is_focused = false))
+      wins.push({ ...opened })
+      extra(wins)
+      return { app: 'nautilus', pid: opened.pid, window: opened }
+    }
+    if (argv[0] === 'snapshot')
+      return {
+        app: wins.find((w) => w.id === id)!.app_name,
+        window: { id },
+        snapshot_id: 'snap' + id,
+        complete: true,
+        tree: { role: 'button', name: 'Home', bounds, ref_id: '@snap' + id + ':e1' },
+      }
+    if (argv[0] === 'get') return { live: true, property: 'bounds', value: bounds, ref: argv[1] }
+    if (argv[0] === 'is') return { applicable: true, property: 'visible', result: true, ref: argv[1] }
+    return {}
+  })
+  const run = (name: string, args: Args = {}) =>
+    computer.tools.find((t) => t.name === 'desktop_' + name)!.run(args, signal)
+  await run('windows')
+  return { run, calls, wins }
+}
+const files = process.platform === 'darwin' ? 'Finder' : process.platform === 'win32' ? 'Explorer' : 'Files'
+
+test('opening an app selects its unique focused new window without another model step', async () => {
+  const { run, calls } = await launching()
+  const result = await run('open', { app: files })
+  assert.equal(result.observed, true)
+  assert.doesNotMatch(result.text, /Visible windows|Editor/)
+  assert.match(result.text, /@snapn:e1/)
+  assert.equal(calls.filter((c) => c[0] === 'snapshot').length, 1)
+  await run('click', { ref: '@snapn:e1' })
+  assert.equal(calls.filter((c) => c[0] === 'click').length, 1)
+})
+
+test('opening an app falls back to the window list when its window is ambiguous or unfocused', async () => {
+  for (const extra of [
+    (wins: ReturnType<typeof frame>[]) => wins.push({ ...frame('m', 'nautilus') }),
+    (wins: ReturnType<typeof frame>[]) => (wins.at(-1)!.is_focused = false),
+    (wins: ReturnType<typeof frame>[]) => wins.at(-1)!.pid++,
+    (wins: ReturnType<typeof frame>[]) => (wins.at(-1)!.process_instance = 'replaced'),
+    (wins: ReturnType<typeof frame>[]) => {
+      for (let i = 0; i < 80; i++) wins.push(frame('extra' + i, 'Browser'))
+      wins.push(frame('second', 'nautilus'))
+    },
+  ]) {
+    const { run, calls } = await launching(extra)
+    const result = await run('open', { app: files })
+    assert.notEqual(result.observed, true)
+    assert.doesNotMatch(result.text, /@snap/)
+    assert.equal(calls.filter((c) => c[0] === 'snapshot').length, 0)
+    await assert.rejects(run('click', { ref: '@snapn:e1' }))
+  }
+})

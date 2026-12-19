@@ -307,6 +307,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
         let text = result.text
         verified = result.observed === true
         if (
+          (name === 'desktop_open' && verified) ||
           name === 'desktop_switch' ||
           name === 'desktop_snapshot' ||
           name === 'desktop_wait_for_change' ||
