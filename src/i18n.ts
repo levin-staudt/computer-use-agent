@@ -111,6 +111,7 @@ const english: Record<string, string> = {
   'Bitte ein sichtbares Textfeld wählen.': 'Choose a visible text field.',
   'Keine Konsolenbefehle in der Dateiverwaltung.': 'Console commands are not allowed in the file manager.',
   'Element oder Fenster geändert. Bitte neu einlesen.': 'Element or window changed. Read the window again.',
+  'Fokus oder Position geändert. Bitte neu einlesen.': 'Focus or position changed. Read the window again.',
   'Zuerst das aktive Fenster prüfen.': 'Check the active window first.',
   'Auswahl nicht eindeutig erkennbar.': 'Could not identify the selection.',
   'Fenster oder Auswahl geändert. Bitte neu einlesen.': 'Window or selection changed. Read the window again.',
@@ -134,6 +135,8 @@ export function localizeApproval(text: string, language: Language): string {
   const shot = /^Ein Fenster von (.+) als Bild an DeepSeek senden\?$/s.exec(text)
   if (shot) return `Send a screenshot of the ${shot[1]} window to DeepSeek?`
   if (!text.includes(' · ')) return text
+  const keyboard = ' mit Enter aktivieren?'
+  if (text.endsWith(keyboard)) return `Activate ${text.slice(0, -keyboard.length)} with Enter?`
   const click = ' anklicken?'
   if (text.endsWith(click)) return `Click ${text.slice(0, -click.length)}?`
   const type = /^(.+) · ("(?:[^"\\]|\\.)*") eingeben\?$/s.exec(text)

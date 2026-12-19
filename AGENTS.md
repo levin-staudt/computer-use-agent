@@ -10,6 +10,8 @@ in Boat.** Local editing, Git and the Boat client are fine. Never commandeer the
 - [Testing and benchmarks](agents/skills/benchmarks.md) covers sync, display setup, fixtures,
   measurements, comparison rules and how to retrieve results.
 - [Desktop changes](agents/skills/desktop.md) covers input scope, approval, IPC and stopping.
+- For performance changes, record a clean revision in Boat with `npm run bench:history`.
+  Follow [the measurement protocol](perf/METHOD.md). Commit the two generated files separately.
 - Before changing behavior, add a reproducer. Keep production code independent of fixture IDs,
   model scripts and expected answers. Report the commands, environment and limits of each claim.
 

@@ -51,3 +51,9 @@ test('English approval text preserves quoted input and the real desktop decision
     'Files · Selection ["Eintrag · Auswahl A"] · Delete the selection with delete? Depending on the drive, deletion may be permanent.',
   )
 })
+
+test('keyboard activation is explicit and requires user approval', () => {
+  const request = 'chrome · button "Download" mit Enter aktivieren?'
+  assert.equal(localizeApproval(request, 'en'), 'Activate chrome · button "Download" with Enter?')
+  assert.equal(eligibleAction(request), false)
+})

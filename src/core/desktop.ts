@@ -324,7 +324,7 @@ function parameters(properties: Args, required: string[] = []) {
 // recent observation can be used, even if the native CLI caches older refs.
 export function desktopTools(
   target: string,
-  run: Invoke = invoke,
+  execute: Invoke = invoke,
   guide?: Guide,
   returningFromApproval?: () => boolean,
   beforeInput?: BeforeInput,
@@ -332,15 +332,32 @@ export function desktopTools(
   const parsed = appName.safeParse(target)
   if (!parsed.success) throw new Error('Bitte einen gültigen App-Namen eingeben.')
   const app = parsed.data
+  const chromium = process.platform === 'linux' && /^(chrome|chromium)$/.test(normalize(app))
+  // Large web pages can exceed the native three-second observation budget.
+  // Use the same budget for resolving refs as for proving their uniqueness.
+  const run: Invoke = (argv, signal, input) => execute(
+    chromium && ['snapshot', 'get', 'is', 'focus', 'click'].includes(argv[0])
+      ? [...argv, '--timeout-ms', '10500'] : argv, signal, input,
+  )
   // Bind to one OS window and process for the entire run. Name matching alone
   // would also match a replacement window after an app restarts.
   let pinned: WindowInfo | undefined
   let last: (ReturnType<typeof summarize> & { includeText: boolean }) | undefined
-  async function current(signal: AbortSignal) {
+  async function current(signal: AbortSignal, waitForPopup = false) {
     signal.throwIfAborted()
-    const matches = windows(await run(['list-windows', '--app', app], signal)).filter(
+    const read = async () => windows(await run(['list-windows', '--app', app], signal)).filter(
       (w) => normalize(w.app_name) === normalize(app),
     )
+    let matches = await read()
+    // Chromium exposes temporary download bubbles as extra windows. Wait
+    // for them to disappear only on reads, never redirect or retry input.
+    if (chromium && pinned && waitForPopup && matches.length > 1) {
+      const deadline = performance.now() + 5000
+      while (matches.length > 1 && performance.now() < deadline) {
+        await delay(350, undefined, { signal })
+        matches = await read()
+      }
+    }
     if (matches.length > 1) throw new Error(errors.AMBIGUOUS_TARGET)
     const w = matches[0]
     if (!w) throw new Error('Kein sichtbares, bedienbares Fenster von ' + app + ' gefunden.')
@@ -352,8 +369,8 @@ export function desktopTools(
     pinned = w
     return w
   }
-  async function foreground(signal: AbortSignal, activate = false) {
-    let w = await current(signal)
+  async function foreground(signal: AbortSignal, activate = false, waitForPopup = false) {
+    let w = await current(signal, waitForPopup)
     if (!w.is_focused && activate) {
       await run(['focus-window', '--window-id', w.id, '--headed'], signal)
       w = await current(signal)
@@ -372,7 +389,7 @@ export function desktopTools(
   }
   async function observe(includeText: boolean, signal: AbortSignal) {
     last = undefined
-    const w = await foreground(signal, !pinned || returningFromApproval?.())
+    const w = await foreground(signal, !pinned || returningFromApproval?.(), true)
     last = await scan(w, includeText, signal)
     return { text: last.text, observed: true }
   }
@@ -432,7 +449,12 @@ export function desktopTools(
       // Explorer's address bar can launch command interpreters.
       if (text && fileManager.test(normalize(app)) && consoleTarget.test(normalize(text)))
         throw new Error('Keine Konsolenbefehle in der Dateiverwaltung.')
-      return { ref, text, label, bounds: node.bounds }
+      // Chromium on Linux can report overlapping AX siblings even on an
+      // unobstructed button. Choose the visible keyboard path up front. Never
+      // retry a dispatched click, or guess a coordinate through an overlay.
+      const keyboard = !write && chromium && /^(button|link)$/.test(node.role) &&
+        node.available_actions.includes('SetFocus')
+      return { ref, text, label, bounds: node.bounds, keyboard }
     }
     const field = { ref: { type: 'string', description: 'Exact ref from the latest desktop_snapshot' } }
     return {
@@ -444,7 +466,7 @@ export function desktopTools(
         ? parameters({ ...field, text: { type: 'string', minLength: 1, maxLength: 4096 } }, ['ref', 'text'])
         : parameters(field, ['ref']),
       approval(args) {
-        const { ref, text, label, bounds } = parse(args)
+        const { ref, text, label, bounds, keyboard } = parse(args)
         const duplicate = [...last!.refs].some(([id, c]) => id !== ref && c.label === label)
         const location = duplicate ? ' (x ' + bounds.x + ', y ' + bounds.y + ')' : ''
         return (
@@ -452,17 +474,28 @@ export function desktopTools(
           ' · ' +
           label +
           location +
-          (write ? ' · ' + JSON.stringify(text) + ' eingeben?' : ' anklicken?')
+          (write ? ' · ' + JSON.stringify(text) + ' eingeben?' :
+            keyboard ? ' mit Enter aktivieren?' : ' anklicken?')
         )
       },
       async run(args, signal) {
-        const { ref, text, bounds } = parse(args)
+        const { ref, text, bounds, keyboard } = parse(args)
         const expected = last!.target
         last = undefined
         const w = await foreground(signal, returningFromApproval?.())
         const live = await position(ref, w, signal)
         if (JSON.stringify(live) !== JSON.stringify(bounds))
           throw new Error('Element oder Fenster geändert. Bitte neu einlesen.')
+        if (keyboard) {
+          await deliver(signal, expected, live, ['focus', ref, '--headed'])
+          const currentBounds = await position(ref, await foreground(signal), signal)
+          const focus = visible.extend({ property: z.literal('focused') }).safeParse(
+            await run(['is', ref, '--property', 'focused'], signal),
+          )
+          if (!focus.success || focus.data.ref !== ref || JSON.stringify(currentBounds) !== JSON.stringify(live))
+            throw new Error('Fokus oder Position geändert. Bitte neu einlesen.')
+          return deliver(signal, expected, live, ['press', 'return', '--window-id', w.id, '--headed'])
+        }
         const argv = write ? ['type', ref, '--stdin', '--headed'] : ['click', ref, '--headed']
         return deliver(signal, expected, live, argv, text)
       },
@@ -488,6 +521,7 @@ export function desktopTools(
       ? /^(?:windows )?(?:file )?explorer$/i
       : /^(?:files|dateien|nautilus|dolphin|thunar|nemo|caja)$/i
   if (fileManager.test(normalize(app))) keys.push(trash)
+  if (chromium) keys.push('ctrl+j')
   const press = z.strictObject({ key: z.enum(keys) })
   function shortcut(args: Args) {
     const { key } = press.parse(args)

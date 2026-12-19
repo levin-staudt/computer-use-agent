@@ -1,0 +1,11 @@
+# Vom Texteditor zur lokal geöffneten PDF
+
+Manueller Integrationstest auf dem isolierten Boat-Desktop mit echtem DeepSeek-Zugang. Der [Editor](editor.html) ist eine lokale Testseite. Er erstellt bei Betätigung des Download-Buttons einen TXT-Download im Browser. Der Link öffnet die öffentliche [PDF24-Konvertierung](https://tools.pdf24.org/de/txt-in-pdf). PDF24 verarbeitet die hochgeladene Datei extern. Ausschließlich synthetische Inhalte verwenden.
+
+1. In der VM im Projektverzeichnis mit `python3 -m http.server 8391 --bind 127.0.0.1 --directory bench/fixtures` ausschließlich das Fixture-Verzeichnis bereitstellen.
+2. Ein separates Chromium-Profil ohne Konten und mit leerem Downloadordner anlegen. Das Downloadziel auf `~/Downloads/Glide-PDF` stellen. Mit aktivierten Bedienungshilfen (`--force-renderer-accessibility=complete`) ein Fenster mit `http://127.0.0.1:8391/editor.html` öffnen. Den Cookie-Dialog von PDF24 gegebenenfalls zuvor bearbeiten. Bei der Aufnahme war der Editor als einzige Datei unter der Startadresse des Servers erreichbar.
+3. In Glide das Chromium-Fenster freigeben. Als Auftrag beispielsweise „Erstelle Elbe.txt mit dem Inhalt Hamburg. 10 Uhr Hafen, 14 Uhr Museum. Lade die TXT herunter, folge dem PDF24-Link und wähle die Datei. Wandle sie in PDF um, lade das Ergebnis herunter und öffne es über Strg+J.“
+4. Vorgeschlagene Eingaben und Ziele prüfen. Der native Dateidialog ist ein eigenes Fenster. In der Aufnahme vom 19.12.2026 endete der erste Auftrag dort mit einer Fehlermeldung. Die Teststeuerung wählte die Datei im Dialog und setzte den Auftrag über die sichtbare Oberfläche fort. Sie bestätigte zuvor festgelegte Freigaben automatisch. Nach einer Layoutänderung war eine erneute Freigabe des Downloads erforderlich. Glide öffnete die Downloadliste und die heruntergeladene PDF selbst.
+5. Als Erfolg zählen genau eine TXT und eine PDF des erwarteten Namens, die lokal geöffnete Datei im Viewer und übereinstimmender Text. Mit `pdfinfo` die Seitenzahl und mit `pdftotext` den Inhalt unabhängig prüfen. Äußere Leerzeichen und Seitenumbrüche beim Vergleich ignorieren.
+
+Der aufgezeichnete Lauf war assistiert. Er zählt weder als autonome Aufgabe noch zum vergleichbaren Offline-Leistungsverlauf. Externe Webseite, Wartezeiten für Freigaben und Netzwerklatenz beeinflussen die Laufzeit.

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notizbuch – Texteditor</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f5f7;color:#17191e;font:16px system-ui}
+header,footer{display:flex;align-items:center;justify-content:space-between;padding:18px 32px}
+header{background:white;border-bottom:1px solid #e6e7ea}
+header b{font-size:20px;letter-spacing:-.7px}
+a{color:#454b60;text-decoration:none}
+a:hover{text-decoration:underline}
+main{width:min(780px,90%);margin:56px auto}
+form{background:white;border:1px solid #dedfe4;border-radius:12px;box-shadow:0 6px 14px #131c3706}
+input,textarea,button{font:inherit;color:inherit}
+input,textarea{display:block;width:100%;border:0;background:none;outline-offset:3px}
+input{font-size:28px;letter-spacing:-.8px;font-weight:650}
+textarea{margin-top:24px;line-height:1.75;resize:vertical;min-height:220px}
+section{padding:34px}
+footer{border-top:1px solid #e8e9ed;color:#606675;font-size:14px}
+button{color:white;background:#20212a;border:0;padding:12px 19px;font-weight:600;cursor:pointer;border-radius:8px}
+button:hover{background:#46495a}
+output{display:block;padding:18px 0;font-size:15px;color:#186740}
+</style>
+<header><b>Notizbuch</b><a href="https://tools.pdf24.org/de/txt-in-pdf">PDF24 · Text in PDF ↗</a></header>
+<main>
+<form>
+<section>
+<input aria-label="Dateiname ohne Endung" placeholder="Dateiname" maxlength="64" required pattern="[a-zA-Z0-9 _\-]+">
+<textarea aria-label="Inhalt der Notiz" placeholder="Hier schreiben …" required></textarea>
+</section>
+<footer><span>Nur Text · UTF-8</span><button>TXT herunterladen</button></footer>
+</form>
+<output aria-live="polite"></output>
+</main>
+<script>
+document.querySelector('form').onsubmit = (event) => {
+  event.preventDefault()
+  const file = document.createElement('a')
+  file.download = document.querySelector('input').value.trim() + '.txt'
+  file.href = URL.createObjectURL(new Blob([document.querySelector('textarea').value], {type:'text/plain;charset=utf-8'}))
+  file.click()
+  document.querySelector('output').textContent = 'Download gestartet · ' + file.download
+  setTimeout(() => URL.revokeObjectURL(file.href), 5000)
+}
+</script>
+</html>
