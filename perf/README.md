@@ -58,6 +58,7 @@ Balken zeigen den Median bis zum Abschluss ab null. Kürzer ist schneller. Alle 
 | `dc768d3a` | 2026-12-19 12:36:20 | 0.506 | 2.153 | `█████████` | 353.600 | 0.023 |
 | `49e1c508` | 2026-12-19 12:44:57 | 0.547 | 2.257 | `█████████` | 353.643 | 0.028 |
 | `ae70ea2c` | 2026-12-19 13:07:01 | 0.954 | 3.890 | `████████████████` | 355.092 | 0.041 |
+| `8c85c639` | 2026-12-19 13:13:29 | 0.912 | 3.914 | `████████████████` | 355.241 | 0.046 |
 
 | Commit | Prüfungen | Gelöste Aufgaben | Erster Versuch | Wiederherstellung | Modellaufrufe je Aufgabe |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -66,3 +67,4 @@ Balken zeigen den Median bis zum Abschluss ab null. Kürzer ist schneller. Alle 
 | `dc768d3a` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
 | `49e1c508` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
 | `ae70ea2c` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
+| `8c85c639` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
