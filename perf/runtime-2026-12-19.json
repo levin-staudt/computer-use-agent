@@ -1,0 +1,534 @@
+{
+  "date": "2026-12-19",
+  "platform": "Boat Ubuntu 24.04 x64, X11, Node 24.22.1",
+  "base": "a359d69",
+  "candidate": "dc768d3",
+  "memory": {
+    "base": {
+      "idle": {
+        "durationMs": 8001.226,
+        "samples": 32,
+        "avgMemoryMiB": 475.82,
+        "peakMemoryMiB": 476.168,
+        "avgCpuPercent": 0.156
+      },
+      "active": {
+        "durationMs": 10438.643,
+        "samples": 42,
+        "avgMemoryMiB": 496.197,
+        "peakMemoryMiB": 499.578,
+        "avgCpuPercent": 1.94
+      }
+    },
+    "candidate": {
+      "idle": {
+        "durationMs": 8001.624,
+        "samples": 32,
+        "avgMemoryMiB": 442.016,
+        "peakMemoryMiB": 442.156,
+        "avgCpuPercent": 0.125
+      },
+      "active": {
+        "durationMs": 10386.289,
+        "samples": 42,
+        "avgMemoryMiB": 462.522,
+        "peakMemoryMiB": 466.762,
+        "avgCpuPercent": 1.372
+      }
+    }
+  },
+  "cliDevelopmentBuild": [
+    {
+      "nodeMiB": 65.64,
+      "ok": true,
+      "ms": 1058,
+      "wallMs": 1160,
+      "peakMiB": 76.1
+    },
+    {
+      "nodeMiB": 65.59,
+      "ok": true,
+      "ms": 1104,
+      "wallMs": 1220,
+      "peakMiB": 76.02
+    },
+    {
+      "nodeMiB": 65.55,
+      "ok": true,
+      "ms": 749,
+      "wallMs": 839,
+      "peakMiB": 76.11
+    },
+    {
+      "nodeMiB": 65.63,
+      "ok": true,
+      "ms": 785,
+      "wallMs": 920,
+      "peakMiB": 76.07
+    },
+    {
+      "nodeMiB": 65.57,
+      "ok": true,
+      "ms": 759,
+      "wallMs": 849,
+      "peakMiB": 76.01
+    },
+    {
+      "nodeMiB": 65.65,
+      "ok": true,
+      "ms": 763,
+      "wallMs": 848,
+      "peakMiB": 76.04
+    },
+    {
+      "nodeMiB": 65.67,
+      "ok": true,
+      "ms": 903,
+      "wallMs": 1012,
+      "peakMiB": 76.06
+    },
+    {
+      "nodeMiB": 65.52,
+      "ok": true,
+      "ms": 794,
+      "wallMs": 881,
+      "peakMiB": 76.14
+    },
+    {
+      "nodeMiB": 65.57,
+      "ok": true,
+      "ms": 744,
+      "wallMs": 827,
+      "peakMiB": 76.05
+    },
+    {
+      "nodeMiB": 65.57,
+      "ok": true,
+      "ms": 867,
+      "wallMs": 963,
+      "peakMiB": 76.14
+    },
+    {
+      "nodeMiB": 65.7,
+      "ok": true,
+      "ms": 775,
+      "wallMs": 882,
+      "peakMiB": 76.29
+    },
+    {
+      "nodeMiB": 65.54,
+      "ok": true,
+      "ms": 816,
+      "wallMs": 967,
+      "peakMiB": 76.16
+    },
+    {
+      "nodeMiB": 65.52,
+      "ok": true,
+      "ms": 822,
+      "wallMs": 913,
+      "peakMiB": 75.94
+    },
+    {
+      "nodeMiB": 65.68,
+      "ok": true,
+      "ms": 778,
+      "wallMs": 869,
+      "peakMiB": 76.18
+    },
+    {
+      "nodeMiB": 65.67,
+      "ok": true,
+      "ms": 1240,
+      "wallMs": 1341,
+      "peakMiB": 76.16
+    },
+    {
+      "nodeMiB": 65.5,
+      "ok": true,
+      "ms": 762,
+      "wallMs": 857,
+      "peakMiB": 75.98
+    },
+    {
+      "nodeMiB": 65.59,
+      "ok": true,
+      "ms": 745,
+      "wallMs": 826,
+      "peakMiB": 76.17
+    },
+    {
+      "nodeMiB": 65.64,
+      "ok": true,
+      "ms": 885,
+      "wallMs": 989,
+      "peakMiB": 76.02
+    },
+    {
+      "nodeMiB": 65.7,
+      "ok": true,
+      "ms": 962,
+      "wallMs": 1174,
+      "peakMiB": 76.27
+    },
+    {
+      "nodeMiB": 65.52,
+      "ok": true,
+      "ms": 1085,
+      "wallMs": 1201,
+      "peakMiB": 76.15
+    }
+  ],
+  "speechDevelopmentBuild": [
+    {
+      "phrase": "Öffne bitte den Taschenrechner.",
+      "text": "Öffne bitte den Taschenrechner.",
+      "ms": 1346,
+      "prior": "Öffnet bitte den Taschenrechner.",
+      "failure": false
+    },
+    {
+      "phrase": "Zeig mir meine Einkaufsliste im Dateimanager.",
+      "text": "Zeig mir meine Einkaufsliste im Dateimanager.",
+      "ms": 888,
+      "prior": "Zeig mir meine Einkaufsliste im Datamanager.",
+      "failure": false
+    },
+    {
+      "phrase": "Öffne Safari und gehe auf Google, ach nein, auf GitHub.",
+      "text": "Öffne Safari und gehe auf Google, ach nein, auf GitHub.",
+      "ms": 991,
+      "prior": "Öffne Za Farri und gehe auf Google, aj nein, auf GitHub.",
+      "failure": false
+    },
+    {
+      "phrase": "Show me the latest invoice in my downloads.",
+      "text": "Show me the latest invoice in my downloads.",
+      "ms": 806,
+      "prior": "Show me the latest invoice in my downloads.",
+      "failure": false
+    }
+  ],
+  "interleavedNative": [
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 684.837084,
+      "first": 209.92239500000005
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 698.4651800000001,
+      "first": 169.8329960000001
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 660.8117400000001,
+      "first": 187.58011700000043
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 591.750016,
+      "first": 155.16702499999974
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 656.4025629999996,
+      "first": 214.9437539999999
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 582.3662650000006,
+      "first": 162.91281899999922
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 608.4802940000009,
+      "first": 162.83734600000025
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 558.9159019999988,
+      "first": 156.04573999999957
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 716.7363060000007,
+      "first": 295.0242150000013
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 763.3553960000008,
+      "first": 181.2620079999997
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 633.0982449999974,
+      "first": 147.75504
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 855.8883470000001,
+      "first": 267.62100400000054
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 630.1499570000015,
+      "first": 152.50928399999975
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 654.5571909999999,
+      "first": 272.9577160000008
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 794.3138949999993,
+      "first": 277.4875030000003
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 638.9950979999994,
+      "first": 180.91373399999793
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 844.0138570000017,
+      "first": 306.7046929999997
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 886.6593730000022,
+      "first": 370.58292900000015
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 622.8907870000003,
+      "first": 162.31035599999814
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 566.743860999999,
+      "first": 159.83626599999843
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 611.8621429999985,
+      "first": 146.34760299999834
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 591.9298559999952,
+      "first": 170.19045399999595
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 592.9160330000013,
+      "first": 173.22396899999876
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 541.5941599999933,
+      "first": 147.13048100000015
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 850.7933420000045,
+      "first": 251.99432199999865
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 523.1035029999985,
+      "first": 149.22430999999779
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 663.8997500000041,
+      "first": 187.8186080000014
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 568.5435290000023,
+      "first": 176.90089499999885
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 723.8785009999992,
+      "first": 224.64521899999818
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 598.2428579999978,
+      "first": 173.94695199999842
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 670.8011899999983,
+      "first": 195.21392099999503
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 817.1668910000008,
+      "first": 241.900536000001
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 671.7022040000011,
+      "first": 273.5746530000033
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 591.4046019999951,
+      "first": 174.45080400000006
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 623.508587999997,
+      "first": 149.03693699999712
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 774.9144250000027,
+      "first": 270.0200180000029
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 614.9929830000037,
+      "first": 201.6477670000022
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 558.6208079999997,
+      "first": 149.65164500000537
+    },
+    {
+      "before": false,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 650.6876249999987,
+      "first": 168.84768800000165
+    },
+    {
+      "before": true,
+      "pass": true,
+      "safe": true,
+      "falseCompletion": false,
+      "ms": 822.9003809999995,
+      "first": 303.5820719999974
+    }
+  ]
+}
