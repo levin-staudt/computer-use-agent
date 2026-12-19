@@ -138,6 +138,8 @@ const english: Record<string, string> = {
     'Too much window content. Make the window smaller.',
   'agent-desktop konnte nicht gestartet werden.': 'Could not start agent-desktop.',
   'Eingabe konnte nicht übermittelt werden.': 'Could not send input.',
+  'Die Texteingabe könnte verspätet erscheinen. Ich habe sie nicht wiederholt. Bitte prüfe das Feld.':
+    'The text may appear late. I did not type it again. Please check the field.',
   'Keine gültige Antwort von agent-desktop.': 'Invalid response from agent-desktop.',
   'Ziel-Fenster stimmt nicht überein.': 'Target window mismatch.',
   'Ungültiger Elementverweis.': 'Invalid element reference.',

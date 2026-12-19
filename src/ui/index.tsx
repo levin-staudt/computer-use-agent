@@ -1,4 +1,11 @@
-import { haiku, lunaFast, modelLabels as models, plannerModels, usesGateway, type PlannerModel } from '../core/models'
+import {
+  haiku,
+  lunaFast,
+  modelLabels as models,
+  plannerModels,
+  usesGateway,
+  type PlannerModel,
+} from '../core/models'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -557,11 +564,23 @@ function App() {
               <p>
                 {gatewayModel
                   ? !settings?.gateway
-                    ? t('Vercel AI Gateway-Schlüssel in den Einstellungen hinzufügen.', 'Add a Vercel AI Gateway key in Settings.')
+                    ? t(
+                        'Vercel AI Gateway-Schlüssel in den Einstellungen hinzufügen.',
+                        'Add a Vercel AI Gateway key in Settings.',
+                      )
                     : model === lunaFast
-                      ? t('Vercel AI Gateway · Fast kostet pro Token doppelt so viel wie Luna.', 'Vercel AI Gateway · Fast costs twice as much per token as Luna.')
-                      : t('Über Vercel AI Gateway · Unterstützt Fensterbilder.', 'Via Vercel AI Gateway · Supports window images.')
-                  : t('Auto wählt Flash oder Pro. Bei Fensterbildern nutzt DeepSeek Flash.', 'Auto selects Flash or Pro. DeepSeek uses Flash for window images.')}
+                      ? t(
+                          'Vercel AI Gateway · Fast kostet pro Token doppelt so viel wie Luna.',
+                          'Vercel AI Gateway · Fast costs twice as much per token as Luna.',
+                        )
+                      : t(
+                          'Über Vercel AI Gateway · Unterstützt Fensterbilder.',
+                          'Via Vercel AI Gateway · Supports window images.',
+                        )
+                  : t(
+                      'Auto wählt Flash oder Pro. Bei Fensterbildern nutzt DeepSeek Flash.',
+                      'Auto selects Flash or Pro. DeepSeek uses Flash for window images.',
+                    )}
               </p>
             </div>
           )}

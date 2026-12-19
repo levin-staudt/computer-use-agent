@@ -143,9 +143,7 @@ export function ChatHistory({
           <p className="userText">{turn.task}</p>
           <div className="row">
             <strong>
-              {turn.model === 'local'
-                ? t('Lokal', 'Local')
-                : turn.model ? modelLabels[turn.model] : 'Glide'}
+              {turn.model === 'local' ? t('Lokal', 'Local') : turn.model ? modelLabels[turn.model] : 'Glide'}
             </strong>
             <span className="grow" />
             {turn.status !== 'done' && (

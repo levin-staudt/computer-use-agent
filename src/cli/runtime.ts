@@ -116,7 +116,8 @@ export class Glide {
         const gateway = usesGateway(model)
         const key = await host.key(gateway)
         signal.throwIfAborted()
-        if (!key) throw Error(gateway ? 'Vercel AI Gateway-Schlüssel fehlt.' : 'DeepSeek-API-Schlüssel fehlt.')
+        if (!key)
+          throw Error(gateway ? 'Vercel AI Gateway-Schlüssel fehlt.' : 'DeepSeek-API-Schlüssel fehlt.')
         message = await plan({
           cost: host.cost,
           key,

@@ -46,7 +46,8 @@ async function main() {
       },
       controller.signal,
       {
-        key: async (gateway) => (gateway ? process.env.AI_GATEWAY_API_KEY : process.env.DEEPSEEK_API_KEY)?.trim() ?? '',
+        key: async (gateway) =>
+          (gateway ? process.env.AI_GATEWAY_API_KEY : process.env.DEEPSEEK_API_KEY)?.trim() ?? '',
         progress: ({ entry, engine, reasoning }) =>
           output({ type: 'progress', ...entry, engine, reasoning }, localize(entry.text, lang)),
       },

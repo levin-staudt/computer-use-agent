@@ -92,6 +92,7 @@ Nimm keine Änderungen vor, die der Nutzer nicht verlangt hat. Bei Problemen nen
 Bevorzuge Desktop-Elemente vor Screenshots. Nach einem Klick oder einer Eingabe wird automatisch ein neuer Fensterzustand angefragt.
 Nutze nur aktuelle Referenzen und prüfe den Zustand. Wiederhole eine unklare Aktion nie blind.
 Eine ausgelöste Eingabe ist kein Erfolgsnachweis. Prüfe die sichtbare Wirkung.
+Unterscheide das Absenden einer Frage vom Vorlesen ihrer Antwort. Für „frag …“ genügt eine nachweislich neu gesendete Nachricht im richtigen Chat. Bei einer ausdrücklich erbetenen Antwort lies den Text mit desktop_snapshot und includeText=true, warte bei Bedarf auf die Antwort und sende die Frage nicht noch einmal. Falls ein Teil belegt ist, der Rest aber nicht überprüfbar ist, beginne mit "TEILERFOLG:" oder "PARTIAL:" und benenne beides kurz. Bei reinen Leseaufträgen keine anderen Unterhaltungen öffnen.
 Erfolg nur bei belegtem Ergebnis. Vergleiche die Beobachtungen mit allen Teilzielen. Keine Vermutungen als Tatsachen.
 ${response}`
 }
@@ -106,7 +107,9 @@ async function complete(
   const effort = options.reasoning === 'off' ? undefined : options.reasoning
   const gateway = usesGateway(options.model ?? 'auto')
   const provider = gateway ? 'Vercel AI Gateway' : 'DeepSeek'
-  const endpoint = gateway ? 'https://ai-gateway.vercel.sh/v1/chat/completions' : 'https://api.deepseek.com/chat/completions'
+  const endpoint = gateway
+    ? 'https://ai-gateway.vercel.sh/v1/chat/completions'
+    : 'https://api.deepseek.com/chat/completions'
   const body = JSON.stringify({
     model: options.model ?? 'deepseek-flash',
     max_tokens: 4096,
@@ -231,7 +234,12 @@ async function perform(tool: Tool, args: Args, options: AgentOptions): Promise<T
 
 export async function runAgent(options: AgentOptions): Promise<string> {
   const { key, task, tools, signal, emit } = options
-  if (!key.trim()) throw new Error(usesGateway(options.model ?? 'auto') ? 'Vercel AI Gateway-Schlüssel fehlt.' : 'DeepSeek-API-Schlüssel fehlt.')
+  if (!key.trim())
+    throw new Error(
+      usesGateway(options.model ?? 'auto')
+        ? 'Vercel AI Gateway-Schlüssel fehlt.'
+        : 'DeepSeek-API-Schlüssel fehlt.',
+    )
   if (!task.trim()) throw new Error('Bitte gib einen Auftrag ein.')
   const messages: Message[] = [
     { role: 'system', content: instructions(options.language) },
@@ -349,11 +357,16 @@ export async function runAgent(options: AgentOptions): Promise<string> {
     // Thinking with tools requires replay on every turn, including verification prompts.
     // Keep this opaque field only in the transient API messages for this run.
     const reasoning =
-      !usesGateway(options.model ?? 'auto') && tools.length && options.reasoning && options.reasoning !== 'off'
+      !usesGateway(options.model ?? 'auto') &&
+      tools.length &&
+      options.reasoning &&
+      options.reasoning !== 'off'
         ? response.reasoning_content
         : undefined
     if (!requests.length) {
       const answer = redact(response.content?.trim() ?? '')
+      if (/^(?:TEILERFOLG|PARTIAL):\s*\S/i.test(answer))
+        throw new Unverified(answer.replace(/^(?:TEILERFOLG|PARTIAL):\s*/i, ''))
       if (errorPrefix.test(answer)) {
         throw new Error(answer.replace(errorPrefix, '').trim() || 'Aufgabe nicht abgeschlossen.')
       }
@@ -492,6 +505,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
         failures = 0
       } catch (error) {
         signal.throwIfAborted()
+        if (error instanceof Unverified) throw error
         verified = false
         skip = true
         const problem =

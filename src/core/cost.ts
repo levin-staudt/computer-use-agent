@@ -63,7 +63,8 @@ export class Meter {
       const long = usage.prompt > (model === haiku ? 100000 : 272000)
       const inputRate = !long ? 0.1 : model === haiku ? 0.5 : 0.2
       const outputRate = !long ? 0.5 : model === haiku ? 2.5 : 0.75
-      this.cost.usd += fast * ((usage.prompt - cached + cached / 10) * inputRate + usage.completion * outputRate) / 1e6
+      this.cost.usd +=
+        (fast * ((usage.prompt - cached + cached / 10) * inputRate + usage.completion * outputRate)) / 1e6
       this.cost.missing--
     } else if (usage.cached !== null || !usage.prompt) {
       this.cost.usd += deepSeekUsd(model, usage, started)

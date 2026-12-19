@@ -143,6 +143,7 @@ export function plan(task: Task): Promise<string> {
               ws.send(
                 wire.encode('computer.input.nack', {
                   request,
+                  unverified: error instanceof Unverified,
                   error: error instanceof Error ? error.message : 'Aktion fehlgeschlagen.',
                 }),
               )

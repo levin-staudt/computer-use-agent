@@ -1,7 +1,7 @@
 import { dragPointer, nativePointer, type Point } from './pointer'
 import { createHash } from 'node:crypto'
 import type { taskPolicy } from './session'
-import { windowState } from './observation'
+import { Unverified, windowState } from './observation'
 import { browserFamily, browserShortcut } from './platform'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -130,6 +130,14 @@ const invoke: Invoke = async (argv, signal, input) => {
           return
         }
         const reason = response.error?.code
+        if (argv[0] === 'type' && (reason === 'TEXT_DROPPED' || reason === 'TIMEOUT')) {
+          reject(
+            new Unverified(
+              'Die Texteingabe könnte verspätet erscheinen. Ich habe sie nicht wiederholt. Bitte prüfe das Feld.',
+            ),
+          )
+          return
+        }
         if (typeof reason === 'string' && /^[A-Z_]{1,60}$/.test(reason)) {
           reject(new Error(errors[reason] ?? 'Desktop-Aktion fehlgeschlagen (' + reason + ').'))
           return
@@ -257,11 +265,12 @@ function summarize(data: unknown, target: WindowInfo) {
     .parse(data)
   if (normalize(result.app) !== normalize(app) || result.window.id !== target.id)
     throw new Error('Ziel-Fenster stimmt nicht überein.')
-  const rows: string[] = []
+  const browser = !!browserFamily(app)
+  const rows: { text: string; id?: string; rank: number }[] = []
   let length = 0
   let truncated = !result.complete
   function visit(raw: unknown) {
-    if (length >= 10000) {
+    if (!browser && length >= 10000) {
       truncated = true
       return
     }
@@ -288,11 +297,13 @@ function summarize(data: unknown, target: WindowInfo) {
       throw new Error('Ungültiger Elementverweis.')
     }
     if (id || n.name || n.value) {
+      const prose =
+        browser && /^(statictext|paragraph|heading|text|article)$/i.test(n.role.replace(/[-_ ]/g, ''))
       const row = JSON.stringify([
         id,
         n.role,
-        n.name?.slice(0, 120),
-        n.value?.slice(0, 600),
+        n.name?.slice(0, prose ? 2000 : 120),
+        n.value?.slice(0, prose ? 2000 : 600),
         ...n.states,
         ...n.available_actions,
       ])
@@ -301,17 +312,32 @@ function summarize(data: unknown, target: WindowInfo) {
         const label = n.role + ' ' + JSON.stringify(n.name?.slice(0, 120) || id)
         refs.set(id, { label, node: n })
       }
-      rows.push(row)
+      const rank =
+        n.states.includes('focused') || n.available_actions.includes('TypeText') ? 2 : prose ? 1 : 0
+      rows.push({ text: row, id, rank })
       length += row.length
     }
     n.children.forEach(visit)
   }
   visit(result.tree)
+  // Long browser sidebars can precede the entire conversation. Reserve space
+  // for editable controls and recent prose, then restore accessibility order.
+  if (browser && length > 10000) {
+    truncated = true
+    let remaining = 10000
+    for (const row of [...rows].reverse().sort((a, b) => b.rank - a.rank)) {
+      if (row.text.length + 1 <= remaining) remaining -= row.text.length + 1
+      else {
+        row.text = ''
+        if (row.id) refs.delete(row.id)
+      }
+    }
+  }
   const text = [
     app + (truncated ? ' (Ausschnitt)' : ''),
     ...(result.window.title ? ['Window title: ' + JSON.stringify(result.window.title.slice(0, 160))] : []),
     '[ref, Rolle, Name, Wert, Zustände/Aktionen]',
-    ...rows,
+    ...rows.map((row) => row.text).filter(Boolean),
   ].join('\n')
   const state = windowState(text)
   return { text, state, refs, target, selection, protectedFocus, focusedBounds, truncated }
@@ -412,7 +438,15 @@ function createDesktopTools(
   }
   async function scan(w: WindowInfo, includeText: boolean, signal: AbortSignal) {
     const data = await run(
-      ['snapshot', '--window-id', w.id, '--compact', '--include-bounds', ...(includeText ? [] : ['-i'])],
+      [
+        'snapshot',
+        '--window-id',
+        w.id,
+        '--compact',
+        '--include-bounds',
+        ...(browser && includeText ? ['--max-depth', '48'] : []),
+        ...(includeText ? [] : ['-i']),
+      ],
       signal,
     )
     signal.throwIfAborted()

@@ -125,8 +125,10 @@ process.once('message', (raw) => {
           return
         }
         if (!pending || data.request !== pending.request) return shutdown()
-        if (type === 'computer.input.nack') pending.reject(Error(z.string().parse(data.error)))
-        else if (type === 'computer.input.ack')
+        if (type === 'computer.input.nack') {
+          const message = z.string().parse(data.error)
+          pending.reject(data.unverified === true ? new Unverified(message) : Error(message))
+        } else if (type === 'computer.input.ack')
           pending.resolve(
             z
               .strictObject({
