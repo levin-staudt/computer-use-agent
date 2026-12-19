@@ -12,7 +12,7 @@ async function setup(t: TestContext) {
   await mkdir(root)
   const tools = fileTools(root)
   async function run(name: string, args: Record<string, unknown>, signal = new AbortController().signal) {
-    const tool = tools.find(item => item.name === name)!
+    const tool = tools.find((item) => item.name === name)!
     const result = await tool.run(args, signal)
     assert.equal(result.observed, true)
     return JSON.parse(result.text)
@@ -20,7 +20,7 @@ async function setup(t: TestContext) {
   return { temp, root, run }
 }
 
-test('creates and verifies folders and UTF-8 files, including quoted CSV', async t => {
+test('creates and verifies folders and UTF-8 files, including quoted CSV', async (t) => {
   const { root, run } = await setup(t)
   const path = 'Fälle/Rechnungen.csv'
   const content = 'Name,Betrag\n"Köln","123,45 €"\n'
@@ -28,24 +28,40 @@ test('creates and verifies folders and UTF-8 files, including quoted CSV', async
   assert.deepEqual(await run('create_file', { path, content }), { path, created: true, verified: true })
   assert.equal(await readFile(join(root, path), 'utf8'), content)
   assert.equal((await run('read_file', { path })).content, content)
-  assert.deepEqual((await run('list_files', { path: 'Fälle' })).entries, [{ name: 'Rechnungen.csv', type: 'file' }])
+  assert.deepEqual((await run('list_files', { path: 'Fälle' })).entries, [
+    { name: 'Rechnungen.csv', type: 'file' },
+  ])
   await assert.rejects(run('create_file', { path, content: 'replacement' }), /Überschreiben/)
   assert.equal(await readFile(join(root, path), 'utf8'), content)
 })
 
-test('rejects invalid paths, Windows device names, executable extensions and unexpected options', async t => {
+test('rejects invalid paths, Windows device names, executable extensions and unexpected options', async (t) => {
   const { root, run } = await setup(t)
-  for (const path of ['../test.txt', '/abs.txt', 'x/../../file.txt', '.secret.txt', 'C:\\bad.txt', 'share//bad.txt',
-    'x.txt:hidden.txt', 'LPT1.txt', 'bad\0name.txt', 'test.exe', 'folder./test.txt', 'file.desktop']) {
+  for (const path of [
+    '../test.txt',
+    '/abs.txt',
+    'x/../../file.txt',
+    '.secret.txt',
+    'C:\\bad.txt',
+    'share//bad.txt',
+    'x.txt:hidden.txt',
+    'LPT1.txt',
+    'bad\0name.txt',
+    'test.exe',
+    'folder./test.txt',
+    'file.desktop',
+  ]) {
     await assert.rejects(run('create_file', { path, content: 'x' }))
   }
   await assert.rejects(run('create_folder', { path: '.', extra: true }))
   assert.deepEqual(await readdir(root), [])
-  await assert.rejects(run('read_file', { path: 'missing.txt' }), err =>
-    err instanceof Error && !err.message.includes(root))
+  await assert.rejects(
+    run('read_file', { path: 'missing.txt' }),
+    (err) => err instanceof Error && !err.message.includes(root),
+  )
 })
 
-test('refuses external symlinks, directory links and hardlinks', async t => {
+test('refuses external symlinks, directory links and hardlinks', async (t) => {
   const { root, temp, run } = await setup(t)
   const outside = join(temp, 'file.txt')
   await writeFile(outside, 'private')
@@ -63,7 +79,7 @@ test('refuses external symlinks, directory links and hardlinks', async t => {
   assert.equal((await readdir(temp)).includes('write.txt'), false)
 })
 
-test('paginates reads, limits file sizes, handles cancellation before a write', async t => {
+test('paginates reads, limits file sizes, handles cancellation before a write', async (t) => {
   const { root, run } = await setup(t)
   const path = 'test.txt'
   await writeFile(join(root, path), 'a'.repeat(12_000) + 'Ende')
@@ -72,7 +88,9 @@ test('paginates reads, limits file sizes, handles cancellation before a write', 
   assert.equal((await run('read_file', { path, offset: first.nextOffset })).content, 'Ende')
   await writeFile(join(root, path), Buffer.alloc(1_048_577))
   await assert.rejects(run('read_file', { path }), /Größenlimit/)
-  await assert.rejects(run('create_folder', { path: 'canceled' }, AbortSignal.abort()), { name: 'AbortError' })
+  await assert.rejects(run('create_folder', { path: 'canceled' }, AbortSignal.abort()), {
+    name: 'AbortError',
+  })
   assert.deepEqual(await readdir(root), [path])
 })
 
@@ -92,10 +110,13 @@ function pdf() {
     source += `${i + 1} 0 obj\n${body}\nendobj\n`
     return offset + ' 00000 n \n'
   })
-  return source + `xref\n0 6\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${source.length}\n%%EOF\n`
+  return (
+    source +
+    `xref\n0 6\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${source.length}\n%%EOF\n`
+  )
 }
 
-test('extracts one PDF page and rejects missing pages or malformed data', async t => {
+test('extracts one PDF page and rejects missing pages or malformed data', async (t) => {
   const { root, run } = await setup(t)
   const path = 'invoice.pdf'
   await writeFile(join(root, path), pdf())

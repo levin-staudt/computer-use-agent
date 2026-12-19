@@ -1,14 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { desktopStatus, desktopTools } from '../src/core/desktop'
+import { beginDesktop, desktopStatus, desktopTools } from '../src/core/desktop'
 import type { Args } from '../src/core/types'
 
 const signal = new AbortController().signal
 const ref = '@s123:e1'
 const fixture = {
-  app: 'TextEdit', snapshot_id: 's123', complete: true,
+  app: 'TextEdit',
+  snapshot_id: 's123',
+  complete: true,
   tree: {
-    role: 'window', children: [
+    role: 'window',
+    children: [
       { role: 'button', name: 'Sichern', ref_id: ref, available_actions: ['Click'] },
       { role: 'password', value: 'do-not-share', ref_id: '@s123:e2' },
     ],
@@ -16,14 +19,14 @@ const fixture = {
 }
 
 function fake(snapshot: Args = fixture) {
-  const calls: { argv: string[], input?: string }[] = []
+  const calls: { argv: string[]; input?: string }[] = []
   const tools = desktopTools('TextEdit', async (argv, _signal, input) => {
     calls.push({ argv, input })
     if (argv[0] === 'snapshot') return snapshot
     if (argv[0] === 'screenshot') return { format: 'png', data: 'iVBORw0KGgo=' }
     return {}
   })
-  return { calls, tool: (name: string) => tools.find(t => t.name === 'desktop_' + name)! }
+  return { calls, tool: (name: string) => tools.find((t) => t.name === 'desktop_' + name)! }
 }
 
 test('invalid app names and targeting flags cannot escape the configured app', async () => {
@@ -86,11 +89,31 @@ test('screenshot always scopes to the approved application', async () => {
 })
 
 test('permission probe never requests grants and the adapter respects pre-aborted tasks', async () => {
-  const result = await desktopStatus(async argv => {
+  const result = await desktopStatus(async (argv) => {
     assert.deepEqual(argv, ['permissions'])
     return { accessibility: { state: 'denied' } }
   })
   assert.match(result, /Bedienungshilfen/)
-  const snapshot = desktopTools('Editor').find(t => t.name === 'desktop_snapshot')!
+  const snapshot = desktopTools('Editor').find((t) => t.name === 'desktop_snapshot')!
   await assert.rejects(snapshot.run({}, AbortSignal.abort()), { name: 'AbortError' })
+})
+
+test('desktop run isolates refs, disables tracing and closes even after cancellation', async () => {
+  const calls: string[][] = []
+  const controller = new AbortController()
+  const session = await beginDesktop('TextEdit', controller.signal, async (argv, signal) => {
+    signal.throwIfAborted()
+    calls.push(argv)
+    return argv[0] === 'snapshot' ? fixture : { session_id: 'run-1' }
+  })
+  const snapshot = session.tools.find((t) => t.name === 'desktop_snapshot')!
+  await snapshot.run({}, controller.signal)
+  controller.abort()
+  await session.close()
+  await session.close()
+  assert.deepEqual(calls[0], ['session', 'start', '--no-trace', '--cursor', '--name', 'Glide'])
+  assert.deepEqual(calls[1].slice(-2), ['--session', 'run-1'])
+  assert.deepEqual(calls[2], ['session', 'end', 'run-1'])
+  assert.equal(calls.length, 3)
+  await assert.rejects(snapshot.run({}, signal), /beendet/)
 })

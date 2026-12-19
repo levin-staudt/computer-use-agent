@@ -10,14 +10,34 @@ type Invoke = (argv: string[], signal: AbortSignal, input?: string) => Promise<A
 // process, costing a Node startup and complicating cancellation.
 function nativeCommand() {
   const local = createRequire(typeof __filename === 'string' ? __filename : process.argv[1])
-  const dir = dirname(local.resolve('agent-desktop/package.json')).replace(/\.asar([/\\])/, '.asar.unpacked$1')
+  const dir = dirname(local.resolve('agent-desktop/package.json')).replace(
+    /\.asar([/\\])/,
+    '.asar.unpacked$1',
+  )
   const suffix = process.platform + '-' + process.arch
   const binary = join(dir, 'bin', 'agent-desktop-' + suffix + (process.platform === 'win32' ? '.exe' : ''))
   const env: NodeJS.ProcessEnv = {}
   for (const name of [
-    'HOME', 'USER', 'PATH', 'LANG', 'TMPDIR', 'TMP', 'TEMP', 'USERPROFILE', 'SystemRoot',
-    'APPDATA', 'LOCALAPPDATA', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS',
-    'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'XDG_CURRENT_DESKTOP', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME',
+    'HOME',
+    'USER',
+    'PATH',
+    'LANG',
+    'TMPDIR',
+    'TMP',
+    'TEMP',
+    'USERPROFILE',
+    'SystemRoot',
+    'APPDATA',
+    'LOCALAPPDATA',
+    'DISPLAY',
+    'WAYLAND_DISPLAY',
+    'XAUTHORITY',
+    'DBUS_SESSION_BUS_ADDRESS',
+    'XDG_RUNTIME_DIR',
+    'XDG_SESSION_TYPE',
+    'XDG_CURRENT_DESKTOP',
+    'XDG_STATE_HOME',
+    'XDG_CONFIG_HOME',
   ]) {
     if (process.env[name]) env[name] = process.env[name]
   }
@@ -42,7 +62,11 @@ const invoke: Invoke = async (argv, signal, input) => {
   return new Promise((resolve, reject) => {
     const group = process.platform !== 'win32'
     const child = spawn(binary, argv, {
-      env, detached: group, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'],
+      env,
+      detached: group,
+      windowsHide: true,
+      shell: false,
+      stdio: ['pipe', 'pipe', 'ignore'],
     })
     let stopped = false
     const stop = (error: Error) => {
@@ -52,7 +76,9 @@ const invoke: Invoke = async (argv, signal, input) => {
         try {
           if (group) process.kill(-child.pid, 'SIGKILL')
           else child.kill('SIGKILL')
-        } catch { child.kill('SIGKILL') }
+        } catch {
+          child.kill('SIGKILL')
+        }
       }
       reject(error)
     }
@@ -71,7 +97,7 @@ const invoke: Invoke = async (argv, signal, input) => {
     // An early CLI refusal may close the pipe before reading the value.
     child.stdin.on('error', () => stop(new Error('Eingabe konnte nicht übermittelt werden.')))
     child.stdin.end(input)
-    child.on('close', code => {
+    child.on('close', (code) => {
       clearTimeout(timer)
       signal.removeEventListener('abort', abort)
       if (stopped) return
@@ -86,7 +112,9 @@ const invoke: Invoke = async (argv, signal, input) => {
           reject(new Error(errors[reason] ?? 'Desktop-Aktion fehlgeschlagen (' + reason + ').'))
           return
         }
-      } catch { /* Never send raw stdout, stderr or private CLI diagnostics to the model. */ }
+      } catch {
+        /* Never send raw stdout, stderr or private CLI diagnostics to the model. */
+      }
       reject(new Error('Keine gültige Antwort von agent-desktop.'))
     })
   })
@@ -104,30 +132,54 @@ export async function desktopStatus(run: Invoke = invoke): Promise<string> {
   }
 }
 
-const appName = z.string().trim().min(1).max(128).regex(/^[^-\/\\\p{C}][^\/\\\p{C}]*$/u)
+const appName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[^-\/\\\p{C}][^\/\\\p{C}]*$/u)
 const ref = z.string().regex(/^@[a-zA-Z0-9_-]{3,64}:e[1-9]\d{0,9}$/)
-const value = z.string().max(4096).refine(v => !v.includes('\0'))
+const value = z
+  .string()
+  .max(4096)
+  .refine((v) => !v.includes('\0'))
 const click = z.strictObject({ ref })
 const setValue = z.strictObject({ ref, value })
 const snapshot = z.strictObject({ includeText: z.boolean().optional() })
 const empty = z.strictObject({})
 const node = z.object({
-  role: z.string(), ref_id: z.string().optional(), name: z.string().optional(),
-  value: z.string().optional(), states: z.array(z.string()).default([]),
-  available_actions: z.array(z.string()).default([]), children: z.array(z.unknown()).default([]),
+  role: z.string(),
+  ref_id: z.string().optional(),
+  name: z.string().optional(),
+  value: z.string().optional(),
+  states: z.array(z.string()).default([]),
+  available_actions: z.array(z.string()).default([]),
+  children: z.array(z.unknown()).default([]),
 })
 
 function summarize(data: Args, app: string, refs: Map<string, string>) {
-  const result = z.object({
-    app: z.string(), snapshot_id: z.string(), complete: z.boolean(), tree: z.unknown(),
-  }).parse(data)
-  const normalize = (s: string) => s.normalize().toLowerCase().replace(/\.exe$/, '')
+  const result = z
+    .object({
+      app: z.string(),
+      snapshot_id: z.string(),
+      complete: z.boolean(),
+      tree: z.unknown(),
+    })
+    .parse(data)
+  const normalize = (s: string) =>
+    s
+      .normalize()
+      .toLowerCase()
+      .replace(/\.exe$/, '')
   if (normalize(result.app) !== normalize(app)) throw new Error('Ziel-App stimmt nicht überein.')
   const rows: string[] = []
   let length = 0
   let truncated = !result.complete
   function visit(raw: unknown) {
-    if (length >= 10000) { truncated = true; return }
+    if (length >= 10000) {
+      truncated = true
+      return
+    }
     const n = node.parse(raw)
     if (/password|secure|protected|passwort/i.test([n.role, n.name, ...n.states].join(' '))) return
     const id = n.ref_id
@@ -135,7 +187,14 @@ function summarize(data: Args, app: string, refs: Map<string, string>) {
       throw new Error('Ungültiger Elementverweis.')
     }
     if (id || n.name || n.value) {
-      const row = JSON.stringify([id, n.role, n.name?.slice(0, 120), n.value?.slice(0, 600), ...n.states, ...n.available_actions])
+      const row = JSON.stringify([
+        id,
+        n.role,
+        n.name?.slice(0, 120),
+        n.value?.slice(0, 600),
+        ...n.states,
+        ...n.available_actions,
+      ])
       if (id) refs.set(id, n.role + ' ' + JSON.stringify(n.name?.slice(0, 120) ?? id))
       rows.push(row)
       length += row.length
@@ -143,7 +202,11 @@ function summarize(data: Args, app: string, refs: Map<string, string>) {
     n.children.forEach(visit)
   }
   visit(result.tree)
-  return [app + (truncated ? ' (Ausschnitt)' : ''), '[ref, Rolle, Name, Wert, Zustände/Aktionen]', ...rows].join('\n')
+  return [
+    app + (truncated ? ' (Ausschnitt)' : ''),
+    '[ref, Rolle, Name, Wert, Zustände/Aktionen]',
+    ...rows,
+  ].join('\n')
 }
 
 function parameters(properties: Args, required: string[] = []) {
@@ -163,16 +226,20 @@ export function desktopTools(target: string, run: Invoke = invoke): Tool[] {
     return label
   }
   function mutation(write: boolean): Tool {
-    const parse = (args: Args) => write ? setValue.parse(args) : { ...click.parse(args), value: undefined }
+    const parse = (args: Args) => (write ? setValue.parse(args) : { ...click.parse(args), value: undefined })
     const field = { ref: { type: 'string', description: 'Exact ref from the latest desktop_snapshot' } }
     return {
       name: write ? 'desktop_set_value' : 'desktop_click',
       description: write ? 'Replace the value of an editable control in ' + app : 'Click a control in ' + app,
-      parameters: write ? parameters({ ...field, value: { type: 'string', maxLength: 4096 } }, ['ref', 'value']) : parameters(field, ['ref']),
+      parameters: write
+        ? parameters({ ...field, value: { type: 'string', maxLength: 4096 } }, ['ref', 'value'])
+        : parameters(field, ['ref']),
       approval(args) {
         const { ref, value } = parse(args)
         const label = lookup(ref)
-        return app + ' · ' + label + (write ? ' durch ' + JSON.stringify(value) + ' ersetzen?' : ' anklicken?')
+        return (
+          app + ' · ' + label + (write ? ' durch ' + JSON.stringify(value) + ' ersetzen?' : ' anklicken?')
+        )
       },
       async run(args, signal) {
         const { ref, value } = parse(args)
@@ -186,12 +253,18 @@ export function desktopTools(target: string, run: Invoke = invoke): Tool[] {
   return [
     {
       name: 'desktop_snapshot',
-      description: 'Read the open ' + app + ' window. Use includeText to include static text. Refs expire after any mutation or new snapshot.',
+      description:
+        'Read the open ' +
+        app +
+        ' window. Use includeText to include static text. Refs expire after any mutation or new snapshot.',
       parameters: parameters({ includeText: { type: 'boolean' } }),
       async run(args, signal) {
         const { includeText } = snapshot.parse(args)
         refs.clear()
-        const data = await run(['snapshot', '--app', app, '--compact', ...(includeText ? [] : ['-i'])], signal)
+        const data = await run(
+          ['snapshot', '--app', app, '--compact', ...(includeText ? [] : ['-i'])],
+          signal,
+        )
         const next = new Map<string, string>()
         const text = summarize(data, app, next)
         refs = next
@@ -202,17 +275,50 @@ export function desktopTools(target: string, run: Invoke = invoke): Tool[] {
     mutation(true),
     {
       name: 'desktop_screenshot',
-      description: 'Read one window of ' + app + ' visually if accessibility text is insufficient. Requires explicit permission.',
+      description:
+        'Read one window of ' +
+        app +
+        ' visually if accessibility text is insufficient. Requires explicit permission.',
       parameters: parameters({}),
       approval: () => 'Ein Fenster von ' + app + ' als Bild an DeepSeek senden?',
       async run(args, signal) {
         empty.parse(args)
         const result = await run(['screenshot', '--app', app], signal)
-        if (result.format !== 'png' || typeof result.data !== 'string' || !result.data.startsWith('iVBORw0KGgo')) {
+        if (
+          result.format !== 'png' ||
+          typeof result.data !== 'string' ||
+          !result.data.startsWith('iVBORw0KGgo')
+        ) {
           throw new Error('Kein PNG-Fensterbild verfügbar.')
         }
-        return { text: 'Fensterbild von ' + app, image: 'data:image/png;base64,' + result.data, observed: true }
+        return {
+          text: 'Fensterbild von ' + app,
+          image: 'data:image/png;base64,' + result.data,
+          observed: true,
+        }
       },
     },
   ]
+}
+
+// Give every task a separate ref namespace and show the CLI's cursor where supported.
+// The model cannot opt into tracing, swap sessions, or change the selected app.
+export async function beginDesktop(target: string, signal: AbortSignal, run: Invoke = invoke) {
+  if (!appName.safeParse(target).success) throw new Error('Ungültiger App-Name.')
+  const session = await run(['session', 'start', '--no-trace', '--cursor', '--name', 'Glide'], signal)
+  const id = session.session_id
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,120}$/.test(id))
+    throw new Error('Desktop-Sitzung ungültig.')
+  let ended = false
+  return {
+    tools: desktopTools(target, (argv, stop, input) => {
+      if (ended) throw new Error('Desktop-Sitzung beendet.')
+      return run([...argv, '--session', id], stop, input)
+    }),
+    async close() {
+      if (ended) return
+      ended = true
+      await run(['session', 'end', id], AbortSignal.timeout(2500))
+    },
+  }
 }

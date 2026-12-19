@@ -1,6 +1,6 @@
 import type { Step } from './core/types'
 
-export type Entry = Step & {ms: number}
+export type Entry = Step & { ms: number }
 export interface Settings {
   hasKey: boolean
   envKey: boolean
@@ -8,9 +8,16 @@ export interface Settings {
   halt: boolean
   platform: string
 }
-export interface Request { task: string; target: string }
-export type Progress = {entry: Entry} | {approval: string; id: string}
-export interface Result { status: 'done'|'error'|'stopped'; message: string; ms: number }
+export interface Request {
+  task: string
+  target: string
+}
+export type Progress = { entry: Entry } | { approval: string; id: string }
+export interface Result {
+  status: 'done' | 'error' | 'stopped'
+  message: string
+  ms: number
+}
 export interface Bridge {
   settings(): Promise<Settings>
   key(value: string): Promise<boolean>
@@ -24,7 +31,11 @@ export interface Bridge {
   answer(id: string, yes: boolean): void
   speech(samples: Float32Array): Promise<string>
   cancelSpeech(): void
-  onProgress(callback: (event: Progress)=>void): ()=>void
-  onFocus(callback: ()=>void): ()=>void
+  onProgress(callback: (event: Progress) => void): () => void
+  onFocus(callback: () => void): () => void
 }
-declare global { interface Window { glide: Bridge } }
+declare global {
+  interface Window {
+    glide: Bridge
+  }
+}

@@ -7,8 +7,10 @@ const keyPath = () => path.join(app.getPath('userData'), 'deepseek.enc')
 export async function saveKey(value: string) {
   const key = value.trim()
   if (!/^\S{12,512}$/.test(key)) throw new Error('Ungültiger API-Schlüssel.')
-  if (!await safeStorage.isAsyncEncryptionAvailable() ||
-      (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
+  if (
+    !(await safeStorage.isAsyncEncryptionAvailable()) ||
+    (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')
+  ) {
     throw new Error('Kein sicherer Schlüsselspeicher verfügbar.')
   }
   const encrypted = await safeStorage.encryptStringAsync(key)
