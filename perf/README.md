@@ -53,8 +53,10 @@ Balken zeigen den Median bis zum Abschluss ab null. Kürzer ist schneller. Alle 
 
 | Commit | UTC | Erste Aktion | Abschluss | Verlauf | P95 | Stopp |
 | --- | --- | ---: | ---: | :--- | ---: | ---: |
-| `d7625156` | 2026-12-19 12:07:04 | 0.457 | 1.927 | `████████████████` | 353.206 | 0.020 |
+| `d7625156` | 2026-12-19 12:07:04 | 0.457 | 1.927 | `██████████████` | 353.206 | 0.020 |
+| `ae6a1b97` | 2026-12-19 12:21:40 | 0.521 | 2.143 | `████████████████` | 353.576 | 0.023 |
 
 | Commit | Prüfungen | Gelöste Aufgaben | Erster Versuch | Wiederherstellung | Modellaufrufe je Aufgabe |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `d7625156` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
+| `ae6a1b97` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
