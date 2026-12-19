@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { explainFailure, localize, localizeApproval } from '../src/i18n'
-import { eligibleAction } from '../src/core/decisions'
 
 test('runtime translations preserve uninterpreted names, values and error codes', () => {
   const title = 'Fenster lesen · TextEdit'
@@ -20,11 +19,9 @@ test('runtime translations preserve uninterpreted names, values and error codes'
   }
 })
 
-test('English approval text preserves quoted input and the real desktop decision stays in German', () => {
+test('English action descriptions preserve quoted input', () => {
   const click = 'Editor · tab "Hilfe" anklicken?'
   assert.equal(localize(click, 'en'), 'Click Editor · tab "Hilfe"?')
-  assert.equal(eligibleAction(localize(click, 'de')), true)
-  assert.equal(eligibleAction(localize(click, 'en')), false)
   assert.equal(
     localizeApproval('Fenster lesen · tab "Hilfe" anklicken?', 'en'),
     'Click Fenster lesen · tab "Hilfe"?',
@@ -52,10 +49,9 @@ test('English approval text preserves quoted input and the real desktop decision
   )
 })
 
-test('keyboard activation is explicit and requires user approval', () => {
+test('keyboard activation is explicit', () => {
   const request = 'chrome · button "Download" mit Enter aktivieren?'
   assert.equal(localizeApproval(request, 'en'), 'Activate chrome · button "Download" with Enter?')
-  assert.equal(eligibleAction(request), false)
 })
 
 test('chat messages explain driver problems without hiding diagnostics from the log', () => {

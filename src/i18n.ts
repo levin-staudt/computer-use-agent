@@ -9,12 +9,6 @@ const english: Record<string, string> = {
     'The app is open. I could not confirm the requested window was in front. Please select the window you want.',
   'Ich sehe noch kein Fenster der App. Prüfe bitte, ob sie noch lädt oder minimiert ist.':
     'I cannot see an app window yet. Check whether the app is still loading or minimized.',
-  'Die Ergebnisprüfung hat nicht geantwortet. Die Aktion kann bereits erfolgt sein. Bitte prüfe das Fenster, bevor du sie wiederholst.':
-    'The result check did not respond. The action may already have taken effect. Check the window before repeating it.',
-  'Die Sicherheitsprüfung war nicht erreichbar. Ich habe die nächste Aktion nicht ausgeführt. Bitte prüfe die Gateway-Verbindung.':
-    'The safety check was unavailable. I skipped the next action. Check the Gateway connection.',
-  'Die Sicherheitsprüfung konnte das Ziel der nächsten Aktion nicht bestätigen. Ich habe sie nicht ausgeführt. Bitte beschreibe das gewünschte Ziel genauer.':
-    'The safety check could not confirm the target. I skipped this action. Please specify the intended target.',
   'Im Fenster ist keine Änderung zu sehen. Das Ergebnis ist nicht bestätigt. Bitte prüfe das Ziel, bevor du es erneut versuchst.':
     'I could not see a change in the window. Please check the target before trying again.',
   'Das Ergebnis ist nicht bestätigt. Im aktuellen Fenster ist nicht erkennbar, ob alle Schritte erledigt sind. Bitte prüfe den letzten Schritt.':
@@ -35,10 +29,6 @@ const english: Record<string, string> = {
   'Bildziel verschieben': 'Drag visual target',
   'Maussteuerung nicht verfügbar.': 'Mouse control unavailable.',
   'Bildziel anklicken': 'Click visual target',
-  'Aktion prüfen': 'Review action',
-  'Aktion nicht unabhängig bestätigt.': 'Action could not be independently approved.',
-  'Ergebnis unabhängig prüfen': 'Verify outcome independently',
-  'Ergebnis nicht ausreichend belegt.': 'Insufficient evidence of completion.',
   'Verbindung nach Aktionsstart unterbrochen. Zustand prüfen.':
     'Connection lost after starting an action. Check the current state.',
   'Fensterbild ist veraltet.': 'Window image is stale.',
@@ -71,7 +61,6 @@ const english: Record<string, string> = {
   'Ungültige Aktion verworfen': 'Invalid action discarded',
   'Maus bewegt · weitere Klicks benötigen Freigabe': 'Mouse moved · further clicks need approval',
   'Fensterbilder für diesen Auftrag aktiviert': 'Screenshots enabled for this task',
-  'Klick über AI Gateway prüfen': 'Checking the click with AI Gateway',
   'Ein Auftrag läuft bereits.': 'A task is already running.',
   'Ungültiger Auftrag oder App-Name.': 'Invalid task or app name.',
   'Bitte gib einen Auftrag ein.': 'Enter a task.',

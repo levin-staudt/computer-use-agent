@@ -22,26 +22,10 @@ export function deepSeekUsd(model: DeepSeekModel, usage: Usage, started: number)
   )
 }
 
-export function gatewayCost(raw: unknown) {
-  const value = z
-    .object({
-      provider_metadata: z.object({
-        gateway: z.object({
-          cost: z.union([z.number(), z.string().regex(/^\d+(?:\.\d+)?(?:e-?\d+)?$/i)]),
-        }),
-      }),
-    })
-    .safeParse(raw)
-  if (!value.success) return
-  const cost = Number(value.data.provider_metadata.gateway.cost)
-  if (Number.isFinite(cost) && cost >= 0) return cost
-}
-
 const count = z.int().nonnegative()
 export const costSchema = z.strictObject({
   usd: z.number().nonnegative(),
   calls: count,
-  reviews: count,
   tokens: count,
   missing: count,
 })
@@ -50,7 +34,6 @@ export function addCost(a: Cost, b: Cost): Cost {
   return {
     usd: a.usd + b.usd,
     calls: a.calls + b.calls,
-    reviews: a.reviews + b.reviews,
     tokens: a.tokens + b.tokens,
     missing: a.missing + b.missing,
   }
@@ -59,20 +42,14 @@ export function addCost(a: Cost, b: Cost): Cost {
 // A call is unpriced until its response arrives. The client keeps the last
 // snapshot even when Escape immediately terminates the planner process.
 export class Meter {
-  private cost: Cost = { usd: 0, calls: 0, reviews: 0, tokens: 0, missing: 0 }
+  private cost: Cost = { usd: 0, calls: 0, tokens: 0, missing: 0 }
   constructor(private publish?: (cost: Cost) => void) {}
   total() {
     return { ...this.cost }
   }
-  begin(review = false) {
-    this.cost[review ? 'reviews' : 'calls']++
+  begin() {
+    this.cost.calls++
     this.cost.missing++
-    this.publish?.(this.total())
-  }
-  review(usd?: number) {
-    if (usd === undefined) return
-    this.cost.usd += usd
-    this.cost.missing--
     this.publish?.(this.total())
   }
   inference(model: DeepSeekModel, usage: Usage | undefined, started: number) {

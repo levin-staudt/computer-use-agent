@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Meter, deepSeekUsd, gatewayCost } from '../src/core/cost'
+import { Meter, deepSeekUsd } from '../src/core/cost'
 import { Archive } from '../src/main/archive'
 
 const monday = Date.parse('2026-12-21T06:00:00Z')
@@ -15,19 +15,15 @@ test('per-call prices account for cache, UTC peak boundaries and weekends, witho
     assert.equal(deepSeekUsd('deepseek-flash', usage, ms), (151.2 * peak) / 1e6)
     assert.equal(deepSeekUsd('deepseek-v4-pro', usage, ms), (602.8 * peak) / 1e6)
   }
-  assert.equal(gatewayCost({ provider_metadata: { gateway: { cost: '0.0000096' } } }), 0.0000096)
-  assert.equal(gatewayCost({ provider_metadata: { gateway: { cost: '' } } }), undefined)
 })
 test('unknown bills and unfinished requests never look free, even alongside successful requests', () => {
   const meter = new Meter()
   assert.equal(meter.total().missing, 0)
   meter.begin()
-  meter.begin(true)
-  meter.review(0.0001)
   assert.equal(meter.total().missing, 1)
   meter.inference('deepseek-flash', usage, monday)
   assert.equal(meter.total().missing, 0)
-  assert.equal(meter.total().usd, 0.0001 + 302.4 / 1e6)
+  assert.equal(meter.total().usd, 302.4 / 1e6)
   meter.begin()
   meter.inference('deepseek-flash', undefined, monday)
   assert.equal(meter.total().missing, 1)
@@ -48,16 +44,20 @@ test('follow-ups share totals, stopped runs survive reload, deletion forgets the
     ms: 50,
     at: 1,
     model: 'local' as const,
-    cost: { usd: 0.03, missing: 0, tokens: 10, reviews: 0, calls: 1 },
+    cost: { usd: 0.03, missing: 0, tokens: 10, calls: 1 },
   }
   const first = await store.record(false, turn)
   const next = await store.record(true, { ...turn, status: 'stopped' })
   assert.equal(next.id, first.id)
   assert.equal(next.cost.usd, 0.06)
   await store.record(false, turn)
+  // Legacy chat and turn totals remain readable after retiring the old counter.
+  disk = disk.replaceAll('"tokens":', '"reviews":2,"tokens":')
   const loaded = new Archive(storage)
   const { chats } = await loaded.read()
   assert.equal(chats.length, 2)
+  assert.equal(chats[1].cost.usd, 0.06)
+  assert.ok(!('reviews' in chats[1].turns[0].cost))
   assert.equal(chats[1].turns[1].status, 'stopped')
   await loaded.remove(chats[0].id)
   assert.equal((await new Archive(storage).read()).chats.length, 1)

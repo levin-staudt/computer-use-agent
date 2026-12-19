@@ -312,33 +312,7 @@ test('an app opened and selected in one step still detects a click without visib
   assert.match(bodies[2], /Keine sichtbare Änderung/)
 })
 
-test('independent review blocks unsafe input and refuses unsupported success', async (t) => {
-  const { options } = setup(t, [[call('desktop_click', { ref: '@abc:e1' })], 'Erfolg', 'Erfolg'])
-  let count = 0
-  options.tools = [
-    tool('desktop_click', async () => {
-      count++
-      return { text: 'clicked' }
-    }),
-  ]
-  options.review = async () => false
-  await assert.rejects(runAgent(options))
-  assert.equal(count, 0)
-})
-test('the verifier sees observed state independently of the planner claim', async (t) => {
-  const { options } = setup(t, [[call('desktop_switch', { window: 'w1' })], 'Fertig', 'Fertig'])
-  options.tools = [tool('desktop_switch', async () => ({ text: 'Download fehlgeschlagen', observed: true }))]
-  const seen: string[] = []
-  options.review = async (kind, evidence) => {
-    seen.push(kind + ' ' + evidence)
-    return false
-  }
-  await assert.rejects(runAgent(options), /bestätigt/)
-  assert.match(seen[0], /complete.*Download fehlgeschlagen/)
-  assert.doesNotMatch(seen[0], /Fertig/)
-})
-
-test('wheel and drag require independent review and a new observation before completing', async (t) => {
+test('wheel and drag require a new observation before completing', async (t) => {
   for (const name of ['desktop_scroll', 'desktop_drag']) {
     const { options } = setup(t, [
       [
@@ -350,10 +324,6 @@ test('wheel and drag require independent review and a new observation before com
       'Fertig',
     ])
     const log: string[] = []
-    options.review = async (kind) => {
-      log.push(kind)
-      return true
-    }
     options.tools = [
       tool(name, async () => {
         log.push('input')
@@ -365,7 +335,7 @@ test('wheel and drag require independent review and a new observation before com
       }),
     ]
     assert.equal(await runAgent(options), 'Fertig')
-    assert.deepEqual(log, ['action', 'input', 'scan', 'complete'])
+    assert.deepEqual(log, ['input', 'scan'])
     t.mock.restoreAll()
   }
 })
@@ -406,17 +376,8 @@ test('a late visible effect is checked once with fresh references and no second 
       return { text: 'Editor\nGespeichert', observed: true }
     }),
   ]
-  options.review = async (kind, evidence) => kind === 'action' || evidence.includes('Gespeichert')
   assert.equal(await runAgent(options), 'Erledigt.')
   assert.deepEqual(actions, ['click', 'read', 'wait'])
-})
-
-test('an unavailable completion check is inconclusive, with no second model plan or input', async (t) => {
-  const { options, bodies } = setup(t, [[call('desktop_switch', { window: 'w1' })], 'Erledigt.'])
-  options.tools = [tool('desktop_switch', async () => ({ text: 'Editor', observed: true }))]
-  options.review = async () => undefined
-  await assert.rejects(runAgent(options), /Ergebnisprüfung hat nicht geantwortet/)
-  assert.equal(bodies.length, 2)
 })
 
 test('verification sees a changed field beyond the first two thousand characters', async (t) => {
@@ -427,7 +388,6 @@ test('verification sees a changed field beyond the first two thousand characters
     tool('desktop_type', async () => ({ text: 'ok' })),
     tool('desktop_snapshot', async () => ({ text: prefix + '\nTextfeld Fertig', observed: true })),
   ]
-  options.review = async (kind, evidence) => kind === 'action' || evidence.includes('Textfeld Fertig')
   assert.equal(await runAgent(options), 'Gespeichert')
 })
 
@@ -456,7 +416,6 @@ test('opening a website continues in the previous browser and can focus the addr
     }),
     tool('desktop_snapshot', async () => ({ text: 'Google Chrome\nAddress and search bar', observed: true })),
   ]
-  options.review = async (kind) => kind === 'complete'
   await assert.rejects(runAgent(options), /Testende/)
   assert.equal(pressed, 1)
   const messages = JSON.parse(bodies[0]).messages
@@ -464,21 +423,31 @@ test('opening a website continues in the previous browser and can focus the addr
   assert.equal(messages.at(-1).content, 'öffne github')
 })
 
-test('previous browser context cannot waive review for a new app, form submission or arbitrary typing', async (t) => {
-  for (const [app, name, args] of [
-    ['Editor', 'desktop_press', { key: process.platform === 'darwin' ? 'cmd+l' : 'ctrl+l' }],
-    ['chrome', 'desktop_press', { key: 'return' }],
-    ['chrome', 'desktop_type', { ref: '@s123:e1', text: 'hello' }],
-  ] as const) {
-    await t.test(name + app, async (sub) => {
-      const { options } = setup(sub, [[call('desktop_switch', { window: 'w1' })], [call(name, args)]])
-      options.continuation = { app: 'Chrome', window: 'w2' }
-      options.review = async () => false
-      options.tools = [
-        tool('desktop_switch', async () => ({ text: app, selectedApp: app, observed: true })),
-        tool(name, async () => assert.fail('unauthorized action')),
-      ]
-      await assert.rejects(runAgent(options), /Sicherheitsprüfung/)
-    })
-  }
+test('visual input works with a fresh explicit screenshot using only the planner', async (t) => {
+  const frame = 'a'.repeat(20)
+  const { options, bodies } = setup(t, [
+    [call('desktop_screenshot')],
+    [call('desktop_visual_click', { frame, x: 400, y: 600, target: 'Play' })],
+    'Playback started',
+  ])
+  const log: string[] = []
+  options.approve = async () => true
+  options.tools = [
+    tool(
+      'desktop_screenshot',
+      async () => ({ text: 'Player · frame=' + frame, image: 'data:image/png;base64,QUJD', observed: true }),
+      () => 'Bild',
+    ),
+    tool('desktop_visual_click', async () => {
+      log.push('click')
+      return { text: 'sent' }
+    }),
+    tool('desktop_snapshot', async () => {
+      log.push('snapshot')
+      return { text: 'Playing', observed: true }
+    }),
+  ]
+  assert.equal(await runAgent(options), 'Playback started')
+  assert.deepEqual(log, ['click', 'snapshot'])
+  assert.equal(bodies.length, 3)
 })

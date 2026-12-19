@@ -1,6 +1,6 @@
-import { browserFamily, browserShortcut, desktopContext } from './platform'
+import { desktopContext } from './platform'
 import { readCompletion, type StreamCall } from './stream'
-import { reviewExcerpt, Unverified, windowState } from './observation'
+import { Unverified, windowState } from './observation'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import type { AgentOptions, Args, Tool, ToolResult, InferenceSample } from './types'
@@ -66,7 +66,7 @@ const earlyCommands = new Map<string, z.ZodType>([
       .refine((a) => !!(a.deltaX || a.deltaY)),
   ],
 ])
-const reviewedEarly = new Set(['desktop_click', 'desktop_scroll'])
+const earlyInput = new Set(['desktop_click', 'desktop_scroll'])
 
 function instructions(language: Language = 'de') {
   const now = new Date().toLocaleString('de-DE', { timeZoneName: 'short' })
@@ -265,56 +265,10 @@ export async function runAgent(options: AgentOptions): Promise<string> {
   let verified = false
   let pendingDesktop = false
   let lastWindow = options.initialWindow && windowState(options.initialWindow)
-  let observedText = options.initialWindow
   let unchangedSince: string | undefined
-  const evidence: string[] = []
-  let selectedApp: string | undefined
   function observe(text: string) {
-    observedText = text
-    const state = windowState(text)
-    evidence.push(reviewExcerpt(state, lastWindow))
-    lastWindow = state
-    if (evidence.length > 3) evidence.shift()
+    lastWindow = windowState(text)
     if (lastWindow !== unchangedSince) unchangedSince = undefined
-  }
-  async function reviewInput(name: string, args: Args) {
-    // Only the actual adapter selection qualifies, never a title or a previous chat.
-    if (
-      name === 'desktop_press' &&
-      selectedApp &&
-      browserFamily(selectedApp) &&
-      Object.keys(args).length === 1 &&
-      browserShortcut(args.key)
-    )
-      return
-    if (options.review) {
-      emit({ kind: 'plan', text: 'Aktion prüfen' })
-      const related = observedText
-        ?.split('\n')
-        .filter(
-          (line, i) =>
-            i === 0 ||
-            line.startsWith('Window title:') ||
-            line.includes('"focused"') ||
-            [args.from, args.to].some((id) => typeof id === 'string' && line.startsWith('["' + id + '"')) ||
-            (typeof args.ref === 'string' && line.startsWith('["' + args.ref + '"')),
-        )
-        .slice(0, 5)
-        .join('\n')
-      const proposed = JSON.stringify({ name, args })
-      const approved =
-        proposed.length <= 4400 &&
-        (await options.review('action', (related ?? '').slice(0, 1400) + '\n' + proposed))
-      if (approved === undefined)
-        throw Error(
-          'Die Sicherheitsprüfung war nicht erreichbar. Ich habe die nächste Aktion nicht ausgeführt. Bitte prüfe die Gateway-Verbindung.',
-        )
-      if (!approved)
-        throw Error(
-          'Die Sicherheitsprüfung konnte das Ziel der nächsten Aktion nicht bestätigen. Ich habe sie nicht ausgeführt. Bitte beschreibe das gewünschte Ziel genauer.',
-        )
-      signal.throwIfAborted()
-    }
   }
   let explicitFrame: string | undefined
   let prompted = false
@@ -323,9 +277,6 @@ export async function runAgent(options: AgentOptions): Promise<string> {
   const errorPrefix = english ? /^(?:ERROR|FEHLER):/i : /^FEHLER:/i
   const answerPrefix = english ? /^(?:ANSWER|ANTWORT):\s*/i : /^ANTWORT:\s*/i
   const computer = registry.has('desktop_windows')
-  // A multi-step task can waste at most one gateway request. Only the turn
-  // immediately after a visible effect can consume its provisional verdict.
-  let overlap: 'waiting' | 'ready' | 'spent' = 'waiting'
   for (let turn = 0; turn < (computer ? 36 : 18); turn++) {
     signal.throwIfAborted()
     emit({ kind: 'plan', text: turn ? 'Ergebnis auswerten' : 'Auftrag verstehen' })
@@ -342,24 +293,12 @@ export async function runAgent(options: AgentOptions): Promise<string> {
         ],
       })
     }
-    let check: { stop: AbortController; result: Promise<boolean | undefined> } | undefined
-    if (overlap === 'ready' && options.review && verified && !pendingDesktop) {
-      overlap = 'spent'
-      const stop = new AbortController()
-      // Evidence cannot change until the next tool call, which discards this check.
-      const stopSignal = AbortSignal.any([signal, stop.signal])
-      const result = options.review('complete', evidence.join('\n---\n'), stopSignal)
-      check = { stop, result: result.catch(() => undefined) }
-    }
-    // Start window commands and independently reviewed AX clicks or wheel input during generation.
     // Never dispatch edits from partial arguments or retry an already started effect.
     const earlyStop = new AbortController()
     let early: { id: string; result: Promise<{ value: ToolResult } | { error: unknown }> } | undefined
     let response: Awaited<ReturnType<typeof complete>>
     try {
       response = await complete(options, messages, (call) => {
-        check?.stop.abort()
-        check = undefined
         const tool = registry.get(call.function.name)
         const valid = earlyCommands.get(call.function.name)
         if (
@@ -368,7 +307,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
           tool.approval ||
           calls >= (computer ? 64 : 36) ||
           !valid ||
-          (reviewedEarly.has(tool.name) && (!options.review || pendingDesktop || !observedText))
+          (earlyInput.has(tool.name) && (pendingDesktop || !lastWindow))
         )
           return false
         let args: Args
@@ -378,10 +317,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
           return false
         }
         if (!valid.safeParse(args).success) return false
-        const work = (async () => {
-          if (reviewedEarly.has(tool.name)) await reviewInput(tool.name, args)
-          return perform(tool, args, { ...options, signal: AbortSignal.any([signal, earlyStop.signal]) })
-        })()
+        const work = perform(tool, args, { ...options, signal: AbortSignal.any([signal, earlyStop.signal]) })
         early = {
           id: call.id,
           result: work.then(
@@ -393,13 +329,11 @@ export async function runAgent(options: AgentOptions): Promise<string> {
       })
       signal.throwIfAborted()
     } catch (error) {
-      check?.stop.abort()
       earlyStop.abort()
       await early?.result
       throw error
     }
     const requests = response.tool_calls ?? []
-    if (requests.length) check?.stop.abort()
     // Thinking with tools requires replay on every turn, including verification prompts.
     // Keep this opaque field only in the transient API messages for this run.
     const reasoning =
@@ -409,25 +343,10 @@ export async function runAgent(options: AgentOptions): Promise<string> {
     if (!requests.length) {
       const answer = redact(response.content?.trim() ?? '')
       if (errorPrefix.test(answer)) {
-        check?.stop.abort()
         throw new Error(answer.replace(errorPrefix, '').trim() || 'Aufgabe nicht abgeschlossen.')
       }
       const result = answer.replace(answerPrefix, '')
-      let confirmed = verified && !pendingDesktop && unchangedSince === undefined
-      if (confirmed && result && options.review) {
-        emit({ kind: 'plan', text: 'Ergebnis unabhängig prüfen' })
-        const verdict =
-          evidence.length > 0 &&
-          (await (check?.result ?? options.review('complete', evidence.join('\n---\n'))))
-        signal.throwIfAborted()
-        if (verdict === undefined)
-          throw new Unverified(
-            'Die Ergebnisprüfung hat nicht geantwortet. Die Aktion kann bereits erfolgt sein. Bitte prüfe das Fenster, bevor du sie wiederholst.',
-          )
-        confirmed = verdict
-        if (!confirmed) emit({ kind: 'warning', text: 'Ergebnis nicht ausreichend belegt.' })
-      }
-      if (!result) check?.stop.abort()
+      const confirmed = verified && !pendingDesktop && unchangedSince === undefined
       if (result && (confirmed || (!calls && answerPrefix.test(answer)))) return result
       if (prompted)
         throw new Unverified(
@@ -461,7 +380,6 @@ export async function runAgent(options: AgentOptions): Promise<string> {
       }
       verified = false
       const { name, arguments: raw } = call.function
-      if (name === 'desktop_switch' || name === 'desktop_open') selectedApp = undefined
       const tool = registry.get(name)
       const changesDesktop =
         name === 'desktop_scroll' ||
@@ -481,7 +399,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
           (name === 'desktop_visual_click' ||
             name === 'desktop_visual_drag' ||
             (name === 'desktop_scroll' && !('ref' in args))) &&
-          (!explicitFrame || args.frame !== explicitFrame || !options.review)
+          (!explicitFrame || args.frame !== explicitFrame)
         )
           throw Error('Fensterbild ist veraltet.')
         explicitFrame = undefined
@@ -496,11 +414,6 @@ export async function runAgent(options: AgentOptions): Promise<string> {
       }
 
       if (approval !== undefined) await confirm(options, approval)
-      if (changesDesktop && early?.id !== call.id) await reviewInput(name, args)
-      if (early && call.id === early.id && reviewedEarly.has(name)) {
-        const checked = await early.result
-        if ('error' in checked) throw checked.error
-      }
       try {
         if (changesDesktop) {
           pendingDesktop = true
@@ -515,9 +428,6 @@ export async function runAgent(options: AgentOptions): Promise<string> {
           if ('error' in prior) throw prior.error
           result = prior.value
         } else result = await perform(tool, args, options)
-        if (name === 'desktop_switch' || name === 'desktop_open') {
-          selectedApp = result.observed ? result.selectedApp : undefined
-        }
         if (name === 'desktop_switch' || name === 'desktop_open' || name === 'desktop_windows') skip = true
         let text = result.text
         verified = result.observed === true
@@ -562,7 +472,6 @@ export async function runAgent(options: AgentOptions): Promise<string> {
                 text = result.text + '\nAktueller Fensterzustand:\n' + settled.text
               }
             }
-            if (overlap === 'waiting' && verified && unchangedSince === undefined) overlap = 'ready'
             if (unchangedSince !== undefined)
               text += '\nKeine sichtbare Änderung. Prüfe das Ziel erneut, bevor du Erfolg meldest.'
           }

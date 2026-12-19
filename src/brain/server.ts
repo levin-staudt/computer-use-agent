@@ -4,7 +4,6 @@ import { z } from 'zod'
 import { channel, config, limit, path } from './protocol'
 import { runAgent } from '../core/agent'
 import { Meter } from '../core/cost'
-import { reviewer } from '../core/decisions'
 import type { Tool, ToolResult } from '../core/types'
 
 // Boot only over our parent's private IPC channel. Neither the command line
@@ -12,10 +11,9 @@ import type { Tool, ToolResult } from '../core/types'
 if (!process.send) throw Error('Missing client')
 process.once('disconnect', () => process.exit())
 process.once('message', (raw) => {
-  const { key, gateway, token, session } = z
+  const { key, token, session } = z
     .strictObject({
       key: z.string(),
-      gateway: z.string(),
       token: z.string().length(64),
       session: z.string(),
     })
@@ -107,7 +105,6 @@ process.once('message', (raw) => {
             key,
             signal,
             tools: options.tools.map(proxy),
-            review: gateway ? reviewer(gateway, options.task, signal, meter, options.continuation) : undefined,
             approve: async () => true,
             emit: (progress) => socket.send(wire.encode('task.progress', progress)),
             takeFrame() {

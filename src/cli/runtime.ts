@@ -19,7 +19,6 @@ export const request = z.strictObject({
 
 interface Host {
   cost?(cost: import('../core/cost').Cost): void
-  gateway?(): Promise<string>
   key(): Promise<string>
   progress(event: Progress): void
   beforeInput?(bounds: InputBounds): (() => void) | void
@@ -113,13 +112,12 @@ export class Glide {
           language === 'en' ? name + ' is open and in front.' : name + ' ist geöffnet und im Vordergrund.'
       } else {
         routeEvent(false)
-        const [key, gateway] = await Promise.all([host.key(), host.gateway?.()])
+        const key = await host.key()
         signal.throwIfAborted()
         if (!key) throw Error('DeepSeek-API-Schlüssel fehlt.')
         message = await plan({
           cost: host.cost,
           key,
-          gateway,
           vision,
           model,
           reasoning,

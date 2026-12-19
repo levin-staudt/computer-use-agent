@@ -114,12 +114,12 @@ export function ChatHistory({
         </div>
         <small>
           {chat.cost.tokens.toLocaleString(language)} {t('DeepSeek-Tokens', 'DeepSeek tokens')} ·{' '}
-          {chat.cost.reviews} {t('Prüfungen', 'reviews')}
+          {chat.cost.calls} {t('Modellaufrufe', 'model calls')}
         </small>
         <small>
           {t(
-            'DeepSeek geschätzt, Gateway laut Anbieter. Ohne Spracherkennung.',
-            'DeepSeek estimated, Gateway as reported. Excludes transcription.',
+            'Geschätzte Modellkosten ohne Spracherkennung.',
+            'Estimated model costs excluding transcription.',
           )}
         </small>
         {!!chat.cost.missing && (

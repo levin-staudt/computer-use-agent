@@ -109,7 +109,6 @@ async function start(input: unknown): Promise<Result> {
   try {
     result = await engine.run(input, controller.signal, {
       key: () => getKey(),
-      gateway: () => getKey(true),
       progress(event) {
         if (event.engine) model = event.engine
         progress(event)

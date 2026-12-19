@@ -2,17 +2,10 @@
 const assert = require('node:assert/strict')
 const name = process.env.FIXTURE_NAME
 const hold = process.env.FIXTURE_HOLD === 'true'
+process.once('message', (credentials) => {
+  assert.deepEqual(Object.keys(credentials).sort(), ['key', 'session', 'token'])
+})
 globalThis.fetch = async (url, init) => {
-  if (url === 'https://ai-gateway.vercel.sh/v1/decisions') {
-    const { model, questions } = JSON.parse(init.body)
-    const name = questions[0].name
-    process.send({ review: name })
-    return Response.json({
-      model,
-      provider_metadata: { gateway: { cost: '0.0000096' } },
-      answers: [{ type: 'predicate', name, probability: 1 }],
-    })
-  }
   assert.equal(url, 'https://api.deepseek.com/chat/completions')
   const usage = { prompt_tokens: 1000, prompt_cache_hit_tokens: 400, completion_tokens: 100 }
   const { messages, model, thinking, reasoning_effort } = JSON.parse(init.body)

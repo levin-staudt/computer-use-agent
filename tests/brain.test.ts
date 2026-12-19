@@ -26,7 +26,7 @@ test('the client refuses unadvertised tools even if the brain asks for them', ()
     'desktop_point',
     'exec',
   ].map((name) => ({ name })) as Tool[]
-  assert.ok(!capabilities(tools, true, true).has('desktop_point'))
-  assert.deepEqual([...capabilities(tools, false, true).keys()], ['desktop_drag', 'desktop_scroll'])
-  assert.ok(!capabilities(tools, true, false).has('desktop_visual_drag'))
+  assert.ok(!capabilities(tools, true).has('desktop_point'))
+  assert.deepEqual([...capabilities(tools, false).keys()], ['desktop_drag', 'desktop_scroll'])
+  assert.ok(capabilities(tools, true).has('desktop_visual_drag'))
 })

@@ -9,10 +9,10 @@ import { permitted } from '../core/session'
 import type { AgentOptions, Tool } from '../core/types'
 import { channel, command, limit, path, step } from './protocol'
 
-export function capabilities(tools: Tool[], vision: boolean, review: boolean) {
+export function capabilities(tools: Tool[], vision: boolean) {
   const allowed = permitted(tools).filter(({ name }) => {
     if (name === 'desktop_screenshot') return vision
-    if (name.startsWith('desktop_visual_')) return vision && review
+    if (name.startsWith('desktop_visual_')) return vision
     return true
   })
   return new Map(allowed.map((tool) => [tool.name, tool]))
@@ -32,14 +32,14 @@ type Task = Pick<
   | 'takeFrame'
   | 'history'
   | 'continuation'
-> & { gateway?: string; vision: boolean; cost?: (cost: Cost) => void }
+> & { vision: boolean; cost?: (cost: Cost) => void }
 
 // One isolated planner per model-backed task. Local commands and idle UI
 // never spawn a planner. The desktop client is the sole owner of OS actions.
 export function plan(task: Task): Promise<string> {
-  const { signal, key, gateway = '', vision, takeFrame, tools, emit, cost, ...goal } = task
+  const { signal, key, vision, takeFrame, tools, emit, cost, ...goal } = task
   signal.throwIfAborted()
-  const registry = capabilities(tools, vision, !!gateway)
+  const registry = capabilities(tools, vision)
   const session = randomUUID()
   const token = randomBytes(32).toString('hex')
   const wire = channel(session)
@@ -132,7 +132,7 @@ export function plan(task: Task): Promise<string> {
           const { request, name, args } = command.parse(data)
           const tool = registry.get(name)
           if (!tool || request !== ++sequence) throw failure()
-          if (name === 'desktop_scroll' && !('ref' in args) && !(vision && gateway)) throw failure()
+          if (name === 'desktop_scroll' && !('ref' in args) && !vision) throw failure()
           active = new AbortController()
           try {
             if (vision && ['desktop_switch', 'desktop_open'].includes(name)) ws.send(Buffer.alloc(0))
@@ -154,6 +154,6 @@ export function plan(task: Task): Promise<string> {
         }
       })
     })
-    child.send({ key, gateway, token, session })
+    child.send({ key, token, session })
   })
 }

@@ -354,8 +354,8 @@ function App() {
         <p>
           {gateway
             ? t(
-                'Halten und sprechen. Beim Loslassen transkribiert MAI 2.5 über Vercel und Glide startet den Auftrag. Freisprechen nutzt ElevenLabs. Luna prüft Aktionen und Ergebnisse mit Ziel und kurzen Fensterauszügen.',
-                'Hold to talk. On release MAI 2.5 transcribes via Vercel and Glide starts the task. Hands-free uses ElevenLabs. Luna reviews actions and results using your task and short window excerpts.',
+                'Halten und sprechen. Beim Loslassen transkribiert MAI 2.5 über Vercel und Glide startet den Auftrag. Freisprechen nutzt ElevenLabs.',
+                'Hold to talk. On release MAI 2.5 transcribes via Vercel and Glide starts the task. Hands-free uses ElevenLabs.',
               )
             : t(
                 'DeepSeek erhält Aufträge, sichtbare App-Namen und Inhalte der verwendeten Fenster. Glide führt Aktionen ohne Rückfrage aus.',

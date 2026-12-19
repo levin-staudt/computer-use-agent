@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { addCost, costSchema } from '../core/cost'
 
+// Older archives contain an extra counter. Drop it on read, keeping the original USD total.
+const storedCost = costSchema.strip()
 const turn = z.strictObject({
   task: z.string().max(4000),
   message: z.string(),
@@ -9,14 +11,14 @@ const turn = z.strictObject({
   at: z.int().nonnegative(),
   ms: z.number().nonnegative(),
   model: z.enum(['local', 'deepseek-v4-pro', 'deepseek-flash']).optional(),
-  cost: costSchema,
+  cost: storedCost,
 })
 const chat = z.strictObject({
   id: z.uuid(),
   title: z.string(),
   count: z.int().positive(),
   turns: z.array(turn).min(1).max(100),
-  cost: costSchema,
+  cost: storedCost,
 })
 export type Chat = z.infer<typeof chat>
 export type Turn = z.infer<typeof turn>

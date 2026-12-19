@@ -56,7 +56,6 @@ const wait = async (check, label) => {
 }
 let hold = false
 let waiting = false
-const reviews = []
 // Keep HTTP stubs in the isolated process. No test hooks in production.
 const cp = require('node:child_process')
 const fork = cp.fork
@@ -69,7 +68,6 @@ cp.fork = (file, args, options) => {
   })
   child.on('message', (data) => {
     if (data.waiting) waiting = true
-    if (data.review) reviews.push(data.review)
   })
   return child
 }
@@ -211,14 +209,12 @@ async function test(win) {
   await submit()
   await wait(() => run('!!document.querySelector(".status .success")'), 'verified click')
   assert.equal(output.split('confirmed').length, 2)
-  assert.deepEqual(reviews, ['action', 'complete'])
   await snap('result')
   const history = await run('window.glide.history()')
   assert.equal(history.temporary, true)
   assert.equal(history.chats.length, 3)
   const chat = history.chats[0]
   assert.equal(chat.cost.calls, 3)
-  assert.equal(chat.cost.reviews, 2)
   assert.equal(chat.cost.missing, 0)
   assert.equal(chat.cost.tokens, 3300)
   assert.ok(chat.cost.usd > 0.0018 && chat.cost.usd < 0.0037)

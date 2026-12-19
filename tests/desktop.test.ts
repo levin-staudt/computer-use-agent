@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { beginComputer, beginDesktop, desktopStatus, desktopTools } from '../src/core/desktop'
-import { eligibleAction } from '../src/core/decisions'
 import type { Args } from '../src/core/types'
 
 const signal = new AbortController().signal
@@ -236,7 +235,6 @@ test('shortcuts bind to the current view and restrict trash to an explicitly con
   await observe()
   const question = press.approval!({ key })!
   assert.match(question, /Beispiel.txt.*löschen/)
-  assert.equal(eligibleAction(question), false)
   item.name = 'Andere.txt'
   await assert.rejects(press.run({ key }, signal), /Auswahl/)
   assert.ok(!calls.some((c) => c.argv[0] === 'press'))
@@ -434,7 +432,7 @@ test(
 )
 
 test(
-  'Linux Chromium download history requires confirmation and a fresh window',
+  'Linux Chromium download history requires a fresh window',
   {
     skip: process.platform !== 'linux',
   },
@@ -442,7 +440,6 @@ test(
     const { tool, observe, calls, data } = fake('chrome')
     const args = { key: 'ctrl+j' }
     await observe()
-    assert.equal(eligibleAction(tool('press').approval!(args)!), false)
     data.windows.push({ ...data.windows[0], id: 'temporary' })
     setTimeout(() => data.windows.pop(), 80)
     await observe()

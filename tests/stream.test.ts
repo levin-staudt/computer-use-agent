@@ -137,7 +137,7 @@ test('a complete window command starts before generation ends and cannot be repl
 
 for (const scroll of [false, true]) {
   const name = scroll ? 'desktop_scroll' : 'desktop_click'
-  test(name + ' may run after review before stream end with one fresh verification', async () => {
+  test(name + ' may run before stream end with one fresh verification', async () => {
     let end!: () => void
     const sequence: string[] = []
     const start = event({
@@ -161,10 +161,6 @@ for (const scroll of [false, true]) {
       initialWindow: 'Test button',
       emit: () => {},
       approve: async () => false,
-      review: async (kind) => {
-        sequence.push(kind)
-        return true
-      },
       tools: [
         {
           name,
@@ -202,7 +198,7 @@ for (const scroll of [false, true]) {
         )
       },
     })
-    assert.deepEqual(sequence, ['action', name, 'generation done', 'snapshot', 'complete'])
+    assert.deepEqual(sequence, [name, 'generation done', 'snapshot'])
   })
 }
 
