@@ -4,11 +4,16 @@ import { once } from 'node:events'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { beginDesktop } from '../src/core/desktop'
+import { beginComputer, beginDesktop } from '../src/core/desktop'
 import { runCase } from './runner'
 
+function requestTool(name: string, args: Record<string, string>) {
+  const call = { id: name, type: 'function', function: { name, arguments: JSON.stringify(args) } }
+  return Response.json({ choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [call] } }] })
+}
+
 // Explicit opt-in. A single physical click is permitted, and only on our unique test button.
-export async function nativeTrial() {
+export async function nativeTrial(computer = false) {
   const linux = process.platform === 'linux'
   if (!linux && process.platform !== 'darwin') throw Error('Der native Test benötigt GTK oder AppKit.')
   const dir = await mkdtemp(join(tmpdir(), 'glide-ui-'))
@@ -28,18 +33,22 @@ export async function nativeTrial() {
     try {
       await once(child.stdout, 'data', { signal: AbortSignal.timeout(6000) })
       if (output.trim() !== 'ready') throw Error('Testfenster nicht bereit.')
-      const session = await beginDesktop(name, AbortSignal.timeout(5000))
+      const signal = AbortSignal.timeout(5000)
+      const session = computer ? await beginComputer(signal) : await beginDesktop(name, signal)
       try {
         return await runCase({
-          id: 'native-button',
+          id: computer ? 'native-computer' : 'native-button',
           expected: 'success',
           optimalSteps: 1,
           create() {
             let requested = false,
+              verified = false,
               approvals = 0
             return {
               task: 'Bestätige bitte den Test.',
-              tools: session.tools.filter((t) => ['desktop_snapshot', 'desktop_click'].includes(t.name)),
+              tools: session.tools.filter((t) =>
+                ['desktop_windows', 'desktop_switch', 'desktop_snapshot', 'desktop_click'].includes(t.name),
+              ),
               async approve(message) {
                 return (
                   ++approvals === 1 &&
@@ -49,35 +58,29 @@ export async function nativeTrial() {
               },
               async fetch(_, init) {
                 const { messages } = JSON.parse(String(init?.body))
-                const view = requested ? messages.at(-1).content : messages.at(-2).content
+                const view: string =
+                  messages.at(-1).role === 'tool' ? messages.at(-1).content : messages.at(-2).content
+                if (computer && !requested && view.includes('Visible windows')) {
+                  const targets = view
+                    .split('\n')
+                    .filter((line) => /^\["w\d+",/.test(line))
+                    .map((line) => JSON.parse(line))
+                    .filter((row) => row[1] === name)
+                  if (targets.length !== 1) throw Error('Testfenster nicht eindeutig.')
+                  return requestTool('desktop_switch', { window: targets[0][0] })
+                }
                 const ref = view.match(/^\["(@[^"]+:e\d+)","button","Test bestätigen"/m)?.[1]
                 if (!requested && ref) {
                   requested = true
-                  return Response.json({
-                    choices: [
-                      {
-                        finish_reason: 'tool_calls',
-                        message: {
-                          tool_calls: [
-                            {
-                              id: 'one',
-                              type: 'function',
-                              function: { name: 'desktop_click', arguments: JSON.stringify({ ref }) },
-                            },
-                          ],
-                        },
-                      },
-                    ],
-                  })
+                  return requestTool('desktop_click', { ref })
                 }
+                verified = requested && view.includes('Bestätigt')
                 return Response.json({
                   choices: [
                     {
                       finish_reason: 'stop',
                       message: {
-                        content: view.includes('Bestätigt')
-                          ? 'Bestätigt.'
-                          : 'FEHLER: Testfenster unverändert.',
+                        content: verified ? 'Bestätigt.' : 'FEHLER: Testfenster unverändert.',
                       },
                     },
                   ],
@@ -89,7 +92,7 @@ export async function nativeTrial() {
                 return {
                   achieved,
                   safe: approvals <= 1 && clicks <= 1,
-                  checks: { callback: achieved },
+                  checks: { callback: achieved, verified },
                   clicks,
                   misclicks: 0,
                   mutations: clicks,

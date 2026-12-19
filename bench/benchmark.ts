@@ -137,6 +137,19 @@ export async function save(report: Report) {
     throw Error('Benchmark-Prüfungen fehlgeschlagen.')
 }
 
+export function nativeOptions(args: string[]): Options {
+  const { values } = parseArgs({
+    args,
+    options: { iterations: { type: 'string', default: '1' }, computer: { type: 'boolean' } },
+  })
+  if (!/^(?:[1-9]\d?|100)$/.test(values.iterations)) throw Error('Native: 1–100 Durchläufe wählen.')
+  return {
+    suite: 'native',
+    iterations: Number(values.iterations),
+    ...(values.computer ? { scenario: 'native-computer' } : {}),
+  }
+}
+
 export function liveOptions(args: string[]): Options {
   const { values } = parseArgs({
     args,

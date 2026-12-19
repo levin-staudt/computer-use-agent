@@ -1,13 +1,14 @@
 import { readFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
-import { collect, save, type Suite } from './benchmark'
+import { collect, nativeOptions, save, type Suite } from './benchmark'
 import { compare } from './compare'
 import { nativeTrial } from './native'
 import { runResources } from './resources'
 
 const [suite, ...args] = process.argv.slice(2)
 if (suite === 'native') {
-  await save(await collect({ suite: 'native', iterations: 1 }, { native: nativeTrial }))
+  const options = nativeOptions(args)
+  await save(await collect(options, { native: () => nativeTrial(options.scenario === 'native-computer') }))
 } else if (suite === 'compare') {
   if (args.length !== 2) throw Error('npm run bench:compare -- baseline.json candidate.json')
   const [a, b] = await Promise.all(args.map(async (path) => JSON.parse(await readFile(path, 'utf8'))))

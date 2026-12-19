@@ -77,8 +77,10 @@ export async function runCase(
   )
   const start = time()
   try {
-    const snapshot = tools.find((t) => t.name === 'desktop_snapshot')!
-    const initialWindow = (await snapshot.run({ includeText: true }, signal)).text
+    const windows = tools.find((t) => t.name === 'desktop_windows')
+    const initialWindow = windows
+      ? (await windows.run({}, signal)).text
+      : (await tools.find((t) => t.name === 'desktop_snapshot')!.run({ includeText: true }, signal)).text
     await runAgent({
       model: inference?.model,
       reasoning: inference?.reasoning,

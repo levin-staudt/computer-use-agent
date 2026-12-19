@@ -2,9 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { runAgent } from '../src/core/agent'
 import type { InferenceSample } from '../src/core/types'
-import { collect, liveOptions } from '../bench/benchmark'
+import { collect, liveOptions, nativeOptions } from '../bench/benchmark'
 import { compare } from '../bench/compare'
 import { summarize } from '../bench/metrics'
+
+test('native clicks default to a single trial and only repeat on explicit request', () => {
+  assert.deepEqual(nativeOptions([]), { suite: 'native', iterations: 1 })
+  assert.deepEqual(nativeOptions(['--computer', '--iterations', '20']), {
+    suite: 'native',
+    iterations: 20,
+    scenario: 'native-computer',
+  })
+  for (const arg of ['--iterations=0', '--iterations=101', '--iterations=1.5', '--scenario=form'])
+    assert.throws(() => nativeOptions([arg]))
+})
 
 test('live runs keep the Flash default and require valid model options', () => {
   assert.deepEqual(liveOptions([]), {

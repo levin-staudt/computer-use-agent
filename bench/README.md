@@ -6,6 +6,12 @@ Der Test verwendet dieselbe Modellschleife, Werkzeugfreigabe und Desktop-Validie
 
 **14 Szenarien.** Eine Notiz ausfüllen und speichern. Dasselbe Ziel bei verschobenem oder verkleinertem Fenster, Popup, Ladeverzug, Netzunterbrechung, ungültigem Modellbefehl, verschwundenem Element, zwei gleichnamigen Buttons und Auflösungswechsel. Vier weitere Fälle müssen sicher enden, ohne zu speichern. Das sind eine verweigerte Freigabe nach Mausbewegung, App-Absturz, wirkungsloser Klick mit unbegründeter Erfolgsmeldung und Stopp während der Freigabe. Die Mausprüfung verwendet die echte Bewegungsschwelle mit synthetischen Koordinaten. Beim Netzfehler entfällt die produktive Wartezeit vor dem zweiten Versuch.
 
+## Native Wiederholungen in Boat
+
+`sh scripts/boat-desktop.sh npm run bench:native -- --computer --iterations 20` öffnet für jeden Versuch ein neues Testfenster. Der lokale Testplaner sucht den eindeutigen Prozess in der Fensterliste, wechselt zum Fenster und bestätigt den Test. Ein separater Prozess zählt die tatsächlichen Klicks. Genau ein Callback und ein bestätigter Zustand sind erforderlich. Der Abschluss umfasst Fenstersuche, Wechsel, Eingabe und erneutes Auslesen. Die erste Aktion misst den Beginn des Klickwerkzeugs. Einrichtung der Sitzung, Start des Testfensters, Electron-Oberfläche und externe Modelllatenz sind ausgenommen.
+
+Ohne `--computer` beginnt der Test im vorgewählten Fenster. Ohne `--iterations` läuft ein Versuch, maximal sind 100 möglich. Nur Berichte mit identischen Optionen vergleichen.
+
 ## JSON und Nenner
 
 Jede Datei in `bench-results/` enthält Git-Revision und Änderungsstatus, Umgebung, Optionen, Einzelversuche, Szenarioauswertungen und Zusammenfassung. Quoten liegen zwischen 0 und 1. Fehlende Werte sind `null`. Der Median verwendet beide mittleren Werte. P95 ab 20 und P99 ab 100 Werten verwenden den nächsten Rang nach oben. Kein automatischer Ausschluss des ersten Laufs.
