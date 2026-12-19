@@ -20,16 +20,26 @@ export interface Marker {
 type Guide = (marker: Marker) => void | Promise<void>
 type BeforeInput = (bounds: Omit<Marker, 'label'>) => (() => void) | void
 
+let resolvedNative: { binary: string; helper?: string } | undefined
+
 // Invoke the native executable directly. The npm launcher may spawn a second
 // process, costing a Node startup and complicating cancellation.
 function nativeCommand() {
-  const local = createRequire(typeof __filename === 'string' ? __filename : process.argv[1])
-  const dir = dirname(local.resolve('agent-desktop/package.json')).replace(
-    /\.asar([/\\])/,
-    '.asar.unpacked$1',
-  )
-  const suffix = process.platform + '-' + process.arch
-  const binary = join(dir, 'bin', 'agent-desktop-' + suffix + (process.platform === 'win32' ? '.exe' : ''))
+  if (!resolvedNative) {
+    const local = createRequire(typeof __filename === 'string' ? __filename : process.argv[1])
+    const dir = dirname(local.resolve('agent-desktop/package.json')).replace(
+      /\.asar([/\\])/,
+      '.asar.unpacked$1',
+    )
+    const suffix = process.platform + '-' + process.arch
+    resolvedNative = {
+      binary: join(dir, 'bin', 'agent-desktop-' + suffix + (process.platform === 'win32' ? '.exe' : '')),
+      helper:
+        process.platform === 'darwin'
+          ? join(dir, 'bin', 'agent-desktop-macos-helper-' + suffix)
+          : undefined,
+    }
+  }
   const env: NodeJS.ProcessEnv = {}
   for (const name of [
     'HOME',
@@ -56,10 +66,8 @@ function nativeCommand() {
   ]) {
     if (process.env[name]) env[name] = process.env[name]
   }
-  if (process.platform === 'darwin') {
-    env.AGENT_DESKTOP_MACOS_HELPER_PATH = join(dir, 'bin', 'agent-desktop-macos-helper-' + suffix)
-  }
-  return { binary, env }
+  if (resolvedNative.helper) env.AGENT_DESKTOP_MACOS_HELPER_PATH = resolvedNative.helper
+  return { binary: resolvedNative.binary, env }
 }
 
 const errors: Record<string, string> = {
@@ -325,7 +333,11 @@ function parameters(properties: Args, required: string[] = []) {
 
 // One fresh adapter per run. Only refs returned to this agent for its most
 // recent observation can be used, even if the native CLI caches older refs.
-export function desktopTools(
+export function desktopTools(...args: Parameters<typeof createDesktopTools>): Tool[] {
+  return createDesktopTools(...args).tools
+}
+
+function createDesktopTools(
   target: string,
   execute: Invoke = invoke,
   guide?: Guide,
@@ -333,7 +345,7 @@ export function desktopTools(
   beforeInput?: BeforeInput,
   selected?: WindowInfo,
   policy?: ReturnType<typeof taskPolicy>,
-): Tool[] {
+) {
   const parsed = appName.safeParse(target)
   if (!parsed.success) throw new Error('Bitte einen gültigen App-Namen eingeben.')
   const app = parsed.data
@@ -407,9 +419,9 @@ export function desktopTools(
     signal.throwIfAborted()
     return { ...summarize(data, w), includeText }
   }
-  async function observe(includeText: boolean, signal: AbortSignal) {
+  async function observe(includeText: boolean, signal: AbortSignal, fresh?: WindowInfo) {
     last = undefined
-    const w = await foreground(signal, !pinned || returningFromApproval?.(), true)
+    const w = fresh ?? (await foreground(signal, !pinned || returningFromApproval?.(), true))
     last = await scan(w, includeText, signal)
     return {
       text: selected
@@ -424,12 +436,25 @@ export function desktopTools(
     return control
   }
   async function position(id: string, w: WindowInfo, signal: AbortSignal) {
-    const shown = visible.safeParse(await run(['is', id, '--property', 'visible'], signal))
-    if (!shown.success || shown.data.ref !== id) throw new Error('Element nicht sichtbar.')
-    const bounds = liveBounds.safeParse(await run(['get', id, '--property', 'bounds'], signal))
-    if (!bounds.success || bounds.data.ref !== id)
-      throw new Error('Das Element hat keine aktuelle Bildschirmposition.')
-    const b = bounds.data.value
+    // Resolve only within a freshly validated foreground window. Both probes
+    // are read-only. Cancel the sibling as soon as either fails validation.
+    const local = new AbortController()
+    const stop = AbortSignal.any([signal, local.signal])
+    const checkVisible = async () => {
+      const shown = visible.safeParse(await run(['is', id, '--property', 'visible'], stop))
+      if (!shown.success || shown.data.ref !== id) throw new Error('Element nicht sichtbar.')
+    }
+    const readBounds = async () => {
+      const bounds = liveBounds.safeParse(await run(['get', id, '--property', 'bounds'], stop))
+      if (!bounds.success || bounds.data.ref !== id)
+        throw new Error('Das Element hat keine aktuelle Bildschirmposition.')
+      return bounds.data.value
+    }
+    const [, b] = await Promise.all([checkVisible(), readBounds()]).catch((error) => {
+      local.abort()
+      throw error
+    })
+    signal.throwIfAborted()
     const { x, y, width, height } = w.bounds
     const cx = b.x + b.width / 2,
       cy = b.y + b.height / 2
@@ -768,7 +793,7 @@ export function desktopTools(
       },
     })
   }
-  return tools
+  return { tools, observe }
 }
 
 // Keep all window references private to this task. Only the local adapter
@@ -912,10 +937,12 @@ export async function beginComputer(
     active = undefined
     if (!w.is_focused) await execute(['focus-window', '--window-id', w.id, '--headed'], stop)
     stop.throwIfAborted()
-    const adapter = desktopTools(w.app_name, execute, guide, undefined, beforeInput, w, policy)
-    const result = await adapter.find((t) => t.name === 'desktop_snapshot')!.run({ includeText: true }, stop)
+    const adapter = createDesktopTools(w.app_name, execute, guide, undefined, beforeInput, w, policy)
+    // Only reuse the immediately preceding live lookup. A focus command
+    // invalidates that observation, so its result needs another foreground check.
+    const result = await adapter.observe(true, stop, w.is_focused ? w : undefined)
     stop.throwIfAborted()
-    active = adapter
+    active = adapter.tools
     onWindow?.(w.app_name)
     return { ...result, selectedApp: w.app_name }
   }
@@ -940,7 +967,10 @@ export async function beginComputer(
         const { window } = z.strictObject({ window: z.string() }).parse(args)
         const candidate = catalog.get(window)
         if (!candidate) throw new Error('Unbekanntes Fenster. desktop_windows erneut aufrufen.')
-        const live = (await visibleWindows(stop)).find((w) => sameWindow(candidate, w))
+        active = undefined
+        const matches = (await visibleWindows(stop)).filter((w) => w.id === candidate.id)
+        if (matches.length > 1) throw new Error(errors.AMBIGUOUS_TARGET)
+        const live = matches.find((w) => sameWindow(candidate, w))
         if (!live) throw new Error('Fenster wurde ersetzt. desktop_windows erneut aufrufen.')
         return select(live, stop)
       },

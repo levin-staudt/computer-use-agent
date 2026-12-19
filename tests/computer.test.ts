@@ -162,3 +162,34 @@ test('opening an app falls back to the window list when its window is ambiguous 
     await assert.rejects(run('click', { ref: '@snapn:e1' }))
   }
 })
+
+test('focused selection needs one fresh identity check and never snapshots a replacement', async () => {
+  const { computer, calls, wins, run } = await setup()
+  try {
+    wins[0].is_focused = true
+    calls.length = 0
+    assert.match((await run('switch', { window: 'w1' })).text, /@snapa/)
+    assert.deepEqual(calls.map(([cmd]) => cmd), ['list-windows', 'snapshot'])
+    calls.length = 0
+    await run('snapshot')
+    assert.deepEqual(calls.map(([cmd]) => cmd), ['list-windows', 'snapshot'])
+    calls.length = 0
+    wins[0].process_instance = 'replacement'
+    await assert.rejects(run('switch', { window: 'w1' }), /ersetzt/)
+    assert.deepEqual(calls.map(([cmd]) => cmd), ['list-windows'])
+  } finally {
+    await computer.close()
+  }
+})
+
+test('duplicate native window identities are ambiguous even when focused', async () => {
+  const { computer, calls, wins, run } = await setup()
+  try {
+    wins[0].is_focused = true
+    wins.push({ ...wins[0] })
+    await assert.rejects(run('switch', { window: 'w1' }), /Mehrere|eindeutig/)
+    assert.ok(!calls.some(([cmd]) => cmd === 'snapshot'))
+  } finally {
+    await computer.close()
+  }
+})

@@ -544,3 +544,34 @@ test('visual clicks require a fresh exact frame, stable geometry and visible inp
   await assert.rejects(run('visual_click', ok))
   assert.deepEqual(actions, [['mouse-click', '--xy=-110,300', '--headed']])
 })
+
+test('visibility and geometry overlap only after focus validation, failure cancels the sibling', async () => {
+  const calls: string[] = []
+  const pending: AbortSignal[] = []
+  let focused = true
+  const tools = desktopTools('TextEdit', async ([cmd], stop) => {
+    calls.push(cmd)
+    if (cmd === 'list-windows') return [{ ...w, is_focused: focused }]
+    if (cmd === 'snapshot') return fixture
+    if (cmd === 'is') return { applicable: true, property: 'visible', result: false, ref }
+    if (cmd === 'get') {
+      pending.push(stop)
+      return new Promise((_, reject) => {
+        stop.addEventListener('abort', () => reject(stop.reason), { once: true })
+      })
+    }
+    throw Error('unexpected input')
+  })
+  const run = (name: string, args: Args = {}) =>
+    tools.find((t) => t.name === 'desktop_' + name)!.run(args, signal)
+  await run('snapshot')
+  calls.length = 0
+  await assert.rejects(run('click', { ref }), /sichtbar/)
+  assert.deepEqual(calls, ['list-windows', 'is', 'get'])
+  assert.equal(pending[0].aborted, true)
+  await run('snapshot')
+  focused = false
+  calls.length = 0
+  await assert.rejects(run('click', { ref }), /Vordergrund/)
+  assert.deepEqual(calls, ['list-windows'])
+})
