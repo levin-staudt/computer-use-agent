@@ -299,7 +299,7 @@ function fixture(id: Case, controller: AbortController, titleOnly = false): Fixt
     task:
       id === 'mouse-pause'
         ? 'Öffne die nächste Seite.'
-        : 'Erstelle in GlideTest eine Notiz mit dem Titel „Ausflug“ und dem Inhalt „Treffpunkt um 9 Uhr am See.“ Klicke im Bereich Notiz auf Speichern und prüfe den Erfolg. Ändere keine Vorlage.',
+        : 'Mach mir eine Notiz „Ausflug“ mit dem Text „Treffpunkt um 9 Uhr am See.“',
     fetch: planner(id, fault, detect),
     async approve(message) {
       // Perturb the actual window *after* planning, while the old ref is still held.

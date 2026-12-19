@@ -3,6 +3,18 @@ export type Language = 'de' | 'en'
 // The agent, desktop adapter and approval policy share canonical German messages.
 // Translate them only for display. User content and model replies are not a dictionary.
 const english: Record<string, string> = {
+  'Datei bereits ausgewählt. Öffnen wurde nicht angefordert.':
+    'File already selected. Opening it was not requested.',
+  'Download bereits ausgelöst. Ergebnis prüfen.': 'Download already requested. Check the result.',
+  'Zuerst ein sichtbares Fenster mit desktop_switch öffnen.': 'Select a visible window first.',
+  'Unbekanntes Fenster. desktop_windows erneut aufrufen.': 'Unknown window. Refresh the window list.',
+  'Fenster wurde ersetzt. desktop_windows erneut aufrufen.': 'Window replaced. Refresh the window list.',
+  'App nicht verfügbar.': 'App unavailable.',
+  'Fenster suchen': 'Finding windows',
+  'Fenster auswählen': 'Selecting window',
+  'App öffnen': 'Opening app',
+  'Maus bewegt · Auftrag gestoppt': 'Mouse moved · task stopped',
+  'Ungültiger Auftrag oder Modellwahl.': 'Invalid task or model.',
   'Auftrag verstehen': 'Understanding the request',
   'Ergebnis auswerten': 'Checking the result',
   'Fenster beobachten': 'Waiting for the window to change',

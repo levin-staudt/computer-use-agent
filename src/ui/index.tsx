@@ -13,7 +13,6 @@ import {
   CircleAlert,
   Mic,
   Minus,
-  Monitor,
   Settings,
   SlidersHorizontal,
   Globe2,
@@ -26,14 +25,18 @@ import {
   FileText,
 } from 'lucide-react'
 import '@fontsource-variable/geist/index.css'
-import { localize, localizeApproval, type Language } from '../i18n'
+import { localize, type Language } from '../i18n'
 import './style.css'
 import { useLive } from './live'
 import { Turns, voiceCommand } from './turns'
 import { useVoice } from './voice'
 import type { Settings as Preferences, Entry, Result } from '../shared'
 
+import type { DeepSeekModel, Reasoning } from '../core/types'
+
 const api = window.glide
+const models = { 'deepseek-v4-pro': 'DeepSeek V4 Pro', 'deepseek-flash': 'DeepSeek Flash' } as const
+const levels = ['off', 'low', 'high', 'max'] as const
 const turns = new Turns(api)
 document.documentElement.style.setProperty('--height', window.screen.availHeight + 'px')
 function Brand() {
@@ -59,24 +62,31 @@ function App() {
     document.documentElement.lang = language
     localStorage.setItem('glide.language', language)
   }, [language])
-  const [panel, open] = useState<'home' | 'config' | 'scope'>('home')
+  const [panel, open] = useState<'home' | 'config'>('home')
   const [key, setKey] = useState('')
   const [gatewayInput, enterGateway] = useState('')
   const [mode, setMode] = useState<'guide' | 'drive'>('drive')
-  const [auto, setAuto] = useState(false)
+  const [model, setModel] = useState<DeepSeekModel>(() =>
+    localStorage.getItem('glide.model') === 'deepseek-flash' ? 'deepseek-flash' : 'deepseek-v4-pro',
+  )
+  const [reasoning, setReasoning] = useState<Reasoning>(
+    () => levels.find((level) => level === localStorage.getItem('glide.reasoning')) ?? 'low',
+  )
+  const [choosing, setChoosing] = useState(false)
+  const [lastModel, setLastModel] = useState('')
+  const levelName = { off: t('Aus', 'Off'), low: t('Niedrig', 'Low'), high: t('Hoch', 'High'), max: 'Max' }
+  const modelLabel = models[model] + ' · ' + levelName[reasoning]
+  useEffect(() => {
+    localStorage.setItem('glide.model', model)
+    localStorage.setItem('glide.reasoning', reasoning)
+  }, [model, reasoning])
   const [vision, setVision] = useState(false)
-  const [allowLive, allow] = useState(false)
-  const [consent, explain] = useState(false)
   const [last, remember] = useState('')
   const [task, edit] = useState('')
-  const [target, choose] = useState('')
-  const [draft, setDraft] = useState('')
-  const [apps, setApps] = useState<string[]>([])
   const [desktop, setDesktop] = useState('')
   const [notice, warn] = useState('')
   const [running, setRunning] = useState(false)
   const [entries, log] = useState<Entry[]>([])
-  const [approval, ask] = useState<{ id: string; approval: string }>()
   const [result, finish] = useState<Result>()
   const [expanded, expand] = useState(false)
   const prompt = useRef<HTMLTextAreaElement>(null)
@@ -106,7 +116,6 @@ function App() {
     turns.stop()
     busy.current = false
     setRunning(false)
-    ask(undefined)
     finish({ status: 'stopped', message: 'Unterbrochen. Bisherige Änderungen bleiben erhalten.', ms: 0 })
   }
   function halt() {
@@ -125,30 +134,21 @@ function App() {
       else change('config')
       return
     }
-    if (!allowLive) {
-      explain(true)
-      return
-    }
     warn('')
+    setChoosing(false)
     void live.open()
   }
   const mac = settings?.platform === 'darwin'
   const shortcut = mac ? '⌘ ⇧ ' : t('Strg ⇧ ', 'Ctrl ⇧ ')
   const action = entries.at(-1)
-  function change(panel: 'home' | 'config' | 'scope') {
+  function change(panel: 'home' | 'config') {
     open(panel)
     setOptions(false)
-    explain(false)
+    setChoosing(false)
     enterGateway('')
     warn('')
     setKey('')
-    if (panel === 'scope') {
-      setDraft(target)
-      setDesktop('')
-      setApps([])
-      void api.targets().then(setApps)
-      void api.desktop().then(setDesktop)
-    }
+    if (panel === 'config') void api.desktop().then(setDesktop)
     if (panel === 'home') requestAnimationFrame(() => prompt.current?.focus())
   }
   useEffect(() => {
@@ -158,8 +158,7 @@ function App() {
     })
     const unsubscribe = api.onProgress((e) => {
       if (!busy.current) return
-      if ('entry' in e) log((list) => [...list, e.entry])
-      else ask(e)
+      log((list) => [...list, e.entry])
     })
     const keyChanged = api.onStopKey(setStopKey)
     const focus = api.onFocus(() => prompt.current?.focus())
@@ -191,7 +190,7 @@ function App() {
       }
       if (e.key !== 'Escape') return
       if (running || live.active || dictating) halt()
-      else if (consent) explain(false)
+      else if (choosing) setChoosing(false)
       else if (options) setOptions(false)
       else if (panel !== 'home') change('home')
       else api.hide()
@@ -212,27 +211,26 @@ function App() {
     busy.current = true
     const followUp = !!last
     remember(text)
+    setLastModel(modelLabel)
     edit('')
-    ask(undefined)
     log([])
     expand(false)
     finish(undefined)
     setRunning(true)
     warn('')
-    explain(false)
+    setChoosing(false)
     const result = await turns.submit({
       task: text,
       language,
-      target,
+      model,
+      reasoning,
       mode,
-      auto: !!settings.gateway && auto,
       vision,
       followUp,
     })
     if (!result) return
     finish(result)
     setRunning(false)
-    ask(undefined)
     busy.current = false
   }
   async function storeGateway(value: string) {
@@ -242,7 +240,6 @@ function App() {
     }
     configure(await api.settings())
     enterGateway('')
-    setAuto(false)
     warn(value ? 'Gateway-Schlüssel gespeichert.' : 'Gateway-Schlüssel entfernt.')
   }
   async function store(value: string) {
@@ -254,13 +251,8 @@ function App() {
     configure(await api.settings())
     if (value) change('home')
   }
-  function answer(yes: boolean) {
-    if (approval) api.answer(approval.id, yes)
-    ask(undefined)
-  }
   function reset(reuse = false) {
     setOptions(false)
-    setAuto(false)
     setVision(false)
     finish(undefined)
     log([])
@@ -268,7 +260,7 @@ function App() {
     edit(reuse ? last : '')
     remember('')
     api.clear()
-    explain(false)
+    setChoosing(false)
     warn('')
     requestAnimationFrame(() => prompt.current?.focus())
   }
@@ -288,12 +280,6 @@ function App() {
   const quickStop = stopKey === 'unavailable' ? (settings?.halt ? shortcut + 'Esc' : '') : stopKey
   const hasSession = running || !!result
   const compact = running && !expanded
-  const setTarget = (app: string) => {
-    reset()
-    edit(task)
-    choose(app)
-    change('home')
-  }
   const buttonTitle = t('Einstellungen', 'Settings')
   const logTitle = t('Protokoll', 'Activity')
   const placeholder = running
@@ -310,7 +296,7 @@ function App() {
     const value = gateway ? gatewayInput : key
     const update = gateway ? enterGateway : setKey
     const save = gateway ? storeGateway : store
-    const name = gateway ? 'Vercel AI Gateway' : 'DeepSeek Flash'
+    const name = gateway ? 'Vercel AI Gateway' : 'DeepSeek'
     return (
       <div className="setting">
         <div className="row">
@@ -326,12 +312,12 @@ function App() {
         <p>
           {gateway
             ? t(
-                'Für Live-Sprache und die Prüfung automatischer Klicks.',
-                'For live voice and automatic click review.',
+                'Live sendet Mikrofonton über Vercel an ElevenLabs. Spracheingaben starten Aufträge direkt.',
+                'Live sends audio through Vercel to ElevenLabs. Speech starts tasks immediately.',
               )
             : t(
-                'Aufträge und freigegebene Fensterinhalte gehen an DeepSeek.',
-                'DeepSeek receives tasks and shared window content.',
+                'DeepSeek erhält Aufträge, sichtbare App-Namen und Inhalte der verwendeten Fenster. Glide führt Aktionen ohne Rückfrage aus.',
+                'DeepSeek receives tasks, visible app names and content of windows in use. Glide acts without asking for confirmation.',
               )}
         </p>
         {!fixed && (
@@ -378,13 +364,17 @@ function App() {
             </div>
             <div className="rule" />
             <button
-              className="scope"
+              className="model"
+              data-action="model"
               disabled={busyUI}
-              title={target || t('Zugriff wählen', 'Select app access')}
-              onClick={() => change('scope')}
+              title={t('Modell und Denkstufe', 'Model and reasoning') + ' · ' + model}
+              aria-expanded={choosing}
+              onClick={() => {
+                setChoosing(!choosing)
+                setOptions(false)
+              }}
             >
-              <Monitor />
-              <span>{target || t('App wählen', 'Choose app')}</span>
+              <span>{modelLabel}</span>
               {!busyUI && <ChevronDown />}
             </button>
           </>
@@ -393,7 +383,7 @@ function App() {
             <button data-action="back" title={t('Zurück', 'Back')} onClick={() => change('home')}>
               <ArrowLeft />
             </button>
-            <strong>{panel === 'scope' ? t('App wählen', 'Choose app') : buttonTitle}</strong>
+            <strong>{buttonTitle}</strong>
           </>
         )}
         <div className="grow" />
@@ -439,6 +429,16 @@ function App() {
               ))}
             </div>
           </div>
+          <div className="setting">
+            <strong>{t('Computersteuerung', 'Computer control')}</strong>
+            <p>{desktop ? localize(desktop, language) : t('Zugriff wird geprüft …', 'Checking access…')}</p>
+            <p>
+              {t(
+                'Esc stoppt sofort. Bewegst du die Maus zwischen Aktionen, übernimmt Glide keine weiteren Schritte.',
+                'Esc stops immediately. Moving the mouse between actions stops the task.',
+              )}
+            </p>
+          </div>
           {credential(false)}
           {credential(true)}
           <div className="setting shortcuts">
@@ -466,52 +466,43 @@ function App() {
             </p>
           </div>
         </section>
-      ) : panel === 'scope' ? (
-        <section className="settings picker">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (draft.trim()) setTarget(draft.trim())
-            }}
-          >
-            <input
-              autoFocus
-              aria-label={t('App-Name', 'App name')}
-              placeholder={t('Geöffnete App suchen', 'Find an open app')}
-              maxLength={128}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            <button className="primary" disabled={!draft.trim()}>
-              {t('Freigeben', 'Allow')}
-            </button>
-          </form>
-          <div className="targets">
-            {apps
-              .filter((app) => app.toLowerCase().includes(draft.trim().toLowerCase()))
-              .map((app) => (
-                <button key={app} type="button" aria-pressed={draft === app} onClick={() => setDraft(app)}>
-                  <AppWindow />
-                  <span>{app}</span>
-                  {draft === app && <Check />}
-                </button>
-              ))}
-          </div>
-          <p>
-            {t(
-              'Öffne genau ein Fenster der App. Glide holt es nach vorn und sendet lesbare Inhalte an DeepSeek. Klicks, Eingaben und Bilder benötigen standardmäßig deine Freigabe.',
-              'Open one window of the app. Glide brings it forward and sends readable content to DeepSeek. Clicks, typing and images require approval by default.',
-            )}
-          </p>
-          <p>{desktop ? localize(desktop, language) : t('Zugriff wird geprüft …', 'Checking access…')}</p>
-          {target && (
-            <button className="remove" onClick={() => setTarget('')}>
-              {t('Freigabe aufheben', 'Revoke access')} · {target}
-            </button>
-          )}
-        </section>
       ) : (
         <section className="workspace">
+          {choosing && (
+            <div className="modelMenu">
+              <div className="row">
+                <strong>{t('Modell', 'Model')}</strong>
+                <div className="segment">
+                  {(Object.keys(models) as DeepSeekModel[]).map((id) => (
+                    <button key={id} data-model={id} aria-pressed={model === id} onClick={() => setModel(id)}>
+                      {id === 'deepseek-v4-pro' ? 'V4 Pro' : 'Flash'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="row">
+                <strong>{t('Denkstufe', 'Reasoning')}</strong>
+                <div className="segment">
+                  {levels.map((level) => (
+                    <button
+                      key={level}
+                      data-reasoning={level}
+                      aria-pressed={reasoning === level}
+                      onClick={() => setReasoning(level)}
+                    >
+                      {levelName[level]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p>
+                {t(
+                  'Mehr Denkzeit kann bei komplexen Aufgaben helfen und erhöht oft die Kosten.',
+                  'More reasoning can help with complex tasks and often costs more.',
+                )}
+              </p>
+            </div>
+          )}
           {hasSession && (
             <div className="activity">
               <div className="row status" role="status">
@@ -524,11 +515,9 @@ function App() {
                 )}
                 <strong>
                   {running
-                    ? approval
-                      ? t('Freigabe erforderlich', 'Approval required')
-                      : action
-                        ? localize(action.text, language)
-                        : t('Starte …', 'Starting…')
+                    ? action
+                      ? localize(action.text, language)
+                      : t('Starte …', 'Starting…')
                     : result?.status === 'done'
                       ? t('Abgeschlossen', 'Completed')
                       : result?.status === 'stopped'
@@ -551,17 +540,6 @@ function App() {
               <div className="task" title={last}>
                 {last}
               </div>
-              {approval && (
-                <div className="approval">
-                  <p>{localizeApproval(approval.approval, language)}</p>
-                  <div className="row">
-                    <button onClick={() => answer(false)}>{t('Ablehnen', 'Deny')}</button>
-                    <button className="primary" onClick={() => answer(true)}>
-                      {t('Einmal erlauben', 'Allow once')}
-                    </button>
-                  </div>
-                </div>
-              )}
               {result && (
                 <p className="message">
                   {result.status === 'done' ? result.message : localize(result.message, language)}
@@ -569,6 +547,7 @@ function App() {
               )}
               {expanded && (
                 <div className="log" ref={tail} aria-label={logTitle}>
+                  <small>{lastModel}</small>
                   {entries.map((item, i) => (
                     <div key={i}>
                       <small>{seconds(item.ms)}</small>
@@ -608,6 +587,7 @@ function App() {
             <textarea
               ref={prompt}
               autoFocus
+              onFocus={() => setChoosing(false)}
               rows={1}
               maxLength={4000}
               value={task}
@@ -635,30 +615,6 @@ function App() {
               <button onClick={() => live.close()}>{t('Stumm', 'Mute')}</button>
             </div>
           )}
-          {consent && (
-            <div className="approval">
-              <p>
-                {t(
-                  'Live sendet Mikrofonton über Vercel an ElevenLabs. Nach einer Pause startet der Auftrag automatisch. Wenn du erneut sprichst, unterbrichst du ihn. Kostenpflichtig, maximal fünf Minuten.',
-                  'Live sends audio through Vercel to ElevenLabs. Tasks start automatically after a pause. Speaking again interrupts the task. Charges apply, up to five minutes.',
-                )}
-              </p>
-              <div className="row">
-                <button onClick={() => explain(false)}>{t('Abbrechen', 'Cancel')}</button>
-                <button
-                  className="primary"
-                  onClick={() => {
-                    allow(true)
-                    explain(false)
-                    warn('')
-                    void live.open()
-                  }}
-                >
-                  {t('Live starten', 'Start live voice')}
-                </button>
-              </div>
-            </div>
-          )}
           {!compact && (
             <div className="row controls">
               <div className="segment modes" aria-label={t('Modus', 'Mode')}>
@@ -682,28 +638,31 @@ function App() {
                   title={t('Nur zeigen und erklären', 'Only show and explain')}
                   onClick={() => {
                     setMode('guide')
-                    setAuto(false)
                   }}
                 >
                   <ScanEye />
                   {t('Zeigen', 'Guide')}
                 </button>
               </div>
-              {target && (
-                <button
-                  className={'optionsToggle' + (auto || vision ? ' enabled' : '')}
-                  title={t('Zugriffsoptionen', 'Access options')}
-                  disabled={busyUI}
-                  aria-expanded={options}
-                  onClick={() => setOptions(!options)}
-                >
-                  <SlidersHorizontal />
-                </button>
-              )}
+              <button
+                className={'optionsToggle' + (vision ? ' enabled' : '')}
+                title={t('Zugriffsoptionen', 'Access options')}
+                disabled={busyUI}
+                aria-expanded={options}
+                onClick={() => {
+                  setOptions(!options)
+                  setChoosing(false)
+                }}
+              >
+                <SlidersHorizontal />
+              </button>
               <div className="grow" />
               <button
                 disabled={dictating}
-                title={t('Live-Sprache über Vercel AI Gateway', 'Live voice via Vercel AI Gateway')}
+                title={t(
+                  'Mikrofon über Vercel an ElevenLabs senden und Aufträge direkt ausführen',
+                  'Send audio through Vercel to ElevenLabs and run tasks immediately',
+                )}
                 className="live"
                 aria-pressed={live.active}
                 onClick={toggleLive}
@@ -745,7 +704,7 @@ function App() {
               <button onClick={voice.cancel}>{t('Abbrechen', 'Cancel')}</button>
             </div>
           )}
-          {target && options && (
+          {options && (
             <div className="options">
               <label>
                 <input
@@ -756,20 +715,6 @@ function App() {
                 />
                 {t('Geänderte Fensterbilder an DeepSeek senden', 'Send updated window images to DeepSeek')}
               </label>
-              {mode === 'drive' && settings?.gateway && (
-                <label>
-                  <input
-                    type="checkbox"
-                    disabled={busyUI}
-                    checked={auto}
-                    onChange={(e) => setAuto(e.target.checked)}
-                  />
-                  {t(
-                    'Einfache Klicks automatisch erlauben. Auftrag und Aktion über Vercel prüfen.',
-                    'Allow simple clicks automatically. Check the task and action via Vercel.',
-                  )}
-                </label>
-              )}
             </div>
           )}
         </section>

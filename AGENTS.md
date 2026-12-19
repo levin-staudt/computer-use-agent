@@ -9,9 +9,11 @@ in Boat.** Local editing, Git and the Boat client are fine. Never commandeer the
 - Use Node 24, npm and the checked-in lockfile. In Boat, run `npm ci`, then `npm run verify`.
 - [Testing and benchmarks](agents/skills/benchmarks.md) covers sync, display setup, fixtures,
   measurements, comparison rules and how to retrieve results.
-- [Desktop changes](agents/skills/desktop.md) covers input scope, approval, IPC and stopping.
+- [Desktop changes](agents/skills/desktop.md) covers input scope, window selection, IPC and stopping.
 - For performance changes, record a clean revision in Boat with `npm run bench:history`.
   Follow [the measurement protocol](perf/METHOD.md). Commit the two generated files separately.
+- Write realistic, goal-only test requests. Keep control names, shortcuts, step sequences,
+  success checks and hidden fixture state out of the user prompt. Report interventions and failed attempts.
 - Before changing behavior, add a reproducer. Keep production code independent of fixture IDs,
   model scripts and expected answers. Report the commands, environment and limits of each claim.
 
@@ -19,9 +21,9 @@ in Boat.** Local editing, Git and the Boat client are fine. Never commandeer the
 
 - `src/ui` renders the floating React window, voice controls and turn interruption.
 - `src/shared.ts` defines the isolated bridge. `src/main/preload.ts` exposes it.
-- `src/main` handles windows, permissions, credentials, audio, approval and cancellation.
+- `src/main` handles windows, permissions, credentials, audio and cancellation.
 - `src/core/agent.ts` runs the model loop. `session.ts` limits capabilities. `desktop.ts`
-  is the only user-action adapter. `decisions.ts` narrowly gates optional automatic clicks.
+  is the only user-action adapter. Do not add a per-action approval or an app picker.
 - `bench` exercises production entry points. `tests` covers the product and benchmark logic.
 
 ## Rules for this repository

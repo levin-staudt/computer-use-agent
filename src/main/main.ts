@@ -1,5 +1,4 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, screen, session } from 'electron'
-import { randomUUID } from 'node:crypto'
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -8,12 +7,11 @@ import { trackAvoidance } from './avoidance'
 import { checkInterface } from './smoke'
 import type { Language } from '../i18n'
 import { Transcription } from './transcription'
-import { assessAction, eligibleAction } from '../core/decisions'
-import { Conversation, mouseMoved, permitted } from '../core/session'
+import { Conversation, mouseMoved, permitted, taskPolicy } from '../core/session'
 import { clearMarker, showMarker } from './overlay'
 import { observeWindow } from './frames'
 import { runAgent } from '../core/agent'
-import { desktopStatus, beginDesktop, listTargets } from '../core/desktop'
+import { desktopStatus, beginComputer } from '../core/desktop'
 import { forgetKey, getKey, importKey, saveKey } from './vault'
 import type { Progress, Result, Settings } from '../shared'
 
@@ -23,6 +21,7 @@ const resources = process.argv.includes('--bench-resources')
 const gatewayImport = process.argv.includes('--import-gateway-key')
 const keyImport = gatewayImport || process.argv.includes('--import-key')
 const conversation = new Conversation()
+const downloads = new Set<string>()
 let stream: Transcription | undefined
 let generation = 0
 
@@ -68,7 +67,6 @@ const emergency = new EmergencyKey(globalShortcut, haltAll, (key) => {
     win.webContents.send('stop-key', key)
 })
 let running: AbortController | undefined
-let pending: { id: string; resolve: (value: boolean) => void } | undefined
 let speech: Worker | undefined
 let speechIdle: NodeJS.Timeout | undefined
 let transcribing = false
@@ -77,9 +75,9 @@ let halt = false
 const request = z.strictObject({
   language: z.enum(['de', 'en']).default('de'),
   task: z.string().trim().min(1).max(4000),
-  target: z.string().trim().max(128),
+  model: z.enum(['deepseek-v4-pro', 'deepseek-flash']),
+  reasoning: z.enum(['off', 'low', 'high', 'max']),
   mode: z.enum(['guide', 'drive']),
-  auto: z.boolean(),
   vision: z.boolean(),
   followUp: z.boolean(),
 })
@@ -87,8 +85,6 @@ const request = z.strictObject({
 function stop() {
   clearMarker()
   running?.abort()
-  pending?.resolve(false)
-  pending = undefined
 }
 function show() {
   win.show()
@@ -106,63 +102,74 @@ async function start(input: unknown): Promise<Result> {
   running = controller
   emergency.set('task', true)
   const { signal } = controller
-  let desktop: Awaited<ReturnType<typeof beginDesktop>> | undefined
+  let desktop: Awaited<ReturnType<typeof beginComputer>> | undefined
   let frames: ReturnType<typeof observeWindow> | undefined
   let watch: NodeJS.Timeout | undefined
-  let autoPaused = false
-  let approved = false
   const timeout = setTimeout(haltAll, 5 * 60_000)
   try {
     const parsed = request.safeParse(input)
-    if (!parsed.success) throw new Error('Ungültiger Auftrag oder App-Name.')
-    const { task, target, mode, auto, vision, followUp, language } = parsed.data
+    if (!parsed.success) throw new Error('Ungültiger Auftrag oder Modellwahl.')
+    const { task, model, reasoning, mode, vision, followUp, language } = parsed.data
     clearMarker()
-    const turn = conversation.begin(target, task, followUp)
+    if (!followUp) downloads.clear()
+    const turn = conversation.begin('desktop', task, followUp)
     const emit = (step: import('../core/types').Step) => progress({ entry: { ...step, ms: elapsed() } })
     const guide = mode === 'guide'
-    const gatewayKey = auto && target && !guide ? await getKey(true) : ''
-    if (gatewayKey) {
-      let last = screen.getCursorScreenPoint()
-      watch = setInterval(() => {
-        const next = screen.getCursorScreenPoint()
-        if (!autoPaused && mouseMoved(last, next)) {
-          autoPaused = true
-          emit({ kind: 'warning', text: 'Maus bewegt · weitere Klicks benötigen Freigabe' })
-        }
-        last = next
-      }, 80)
-    }
+    const key = await getKey()
+    if (!key) throw new Error('DeepSeek-API-Schlüssel fehlt.')
     let initialWindow: string | undefined
-    if (target) {
+    let tools: import('../core/types').Tool[] = []
+    let driving = false
+    let cursor = screen.getCursorScreenPoint()
+    try {
       signal.throwIfAborted()
       if (!guide) avoidance = trackAvoidance(win, screen)
-      desktop = await beginDesktop(
-        target,
+      desktop = await beginComputer(
         signal,
         undefined,
         guide ? (marker) => showMarker(marker, language) : undefined,
-        () => {
-          // Only a manual approval can give focus back to the pinned window.
-          // Never steal it from a different app or during a background capture.
-          const resume = approved && win.isFocused()
-          approved = false
-          return resume
+        (bounds) => {
+          driving = true
+          const release = avoidance?.beforeAction(bounds)
+          return () => {
+            release?.()
+            cursor = screen.getCursorScreenPoint()
+            driving = false
+          }
         },
-        avoidance?.beforeAction,
+        (name) => {
+          emit({ kind: 'action', text: 'Fenster lesen · ' + name })
+          frames?.close()
+          const capture = tools.find((t) => t.name === 'desktop_screenshot')
+          if (vision && capture)
+            frames = observeWindow(capture, signal, (text) => emit({ kind: 'warning', text }))
+        },
+        taskPolicy(task, downloads),
       )
-      emit({ kind: 'action', text: 'Fenster lesen · ' + target })
-      const snapshot = desktop.tools.find((t) => t.name === 'desktop_snapshot')!
-      initialWindow = (await snapshot.run({ includeText: true }, signal)).text
-      const capture = desktop.tools.find((t) => t.name === 'desktop_screenshot')
-      if (vision && capture) {
-        emit({ kind: 'observation', text: 'Fensterbilder für diesen Auftrag aktiviert' })
-        frames = observeWindow(capture, signal, (text) => emit({ kind: 'warning', text }))
-      }
-      await frames?.first
+      tools = permitted(desktop.tools, mode).filter((t) => vision || t.name !== 'desktop_screenshot')
+      emit({ kind: 'action', text: 'Fenster suchen' })
+      initialWindow = (await tools.find((t) => t.name === 'desktop_windows')!.run({}, signal)).text
+      if (!guide)
+        watch = setInterval(() => {
+          const next = screen.getCursorScreenPoint()
+          if (!driving && mouseMoved(cursor, next)) {
+            emit({ kind: 'warning', text: 'Maus bewegt · Auftrag gestoppt' })
+            haltAll()
+          }
+          cursor = next
+        }, 60)
+    } catch (error) {
+      signal.throwIfAborted()
+      // Keep plain questions available if the OS denies desktop access.
+      tools = []
+      const text = error instanceof Error ? error.message : 'agent-desktop nicht erreichbar'
+      emit({ kind: 'warning', text })
+      initialWindow = 'Desktop nicht verfügbar: ' + text
     }
-    const tools = permitted(desktop?.tools ?? [], mode)
     const message = await runAgent({
-      key: await getKey(),
+      key,
+      model,
+      reasoning,
       task,
       language,
       tools,
@@ -171,38 +178,8 @@ async function start(input: unknown): Promise<Result> {
       history: turn.history,
       guide,
       initialWindow,
-      takeFrame: frames?.take,
-      approve: async (approval) => {
-        if (gatewayKey && !autoPaused && eligibleAction(approval)) {
-          emit({ kind: 'plan', text: 'Klick über AI Gateway prüfen' })
-          const decision = await assessAction(gatewayKey, task, approval, signal)
-          signal.throwIfAborted()
-          if (decision === 'low' && !autoPaused) {
-            emit({ kind: 'observation', text: 'Automatisch freigegeben · ' + approval })
-            return true
-          }
-        }
-        return new Promise((resolve) => {
-          if (signal.aborted) {
-            resolve(false)
-            return
-          }
-          const id = randomUUID()
-          avoidance?.pause(true)
-          pending = {
-            id,
-            resolve: (yes) => {
-              avoidance?.pause(false)
-              approved = yes
-              resolve(yes)
-            },
-          }
-          progress({ approval, id })
-          win.setAlwaysOnTop(true)
-          if (win.isMinimized()) win.restore()
-          if (!win.isVisible()) win.showInactive()
-        })
-      },
+      takeFrame: () => frames?.take(),
+      approve: async () => true,
     })
     signal.throwIfAborted()
     turn.finish(message)
@@ -228,7 +205,6 @@ async function start(input: unknown): Promise<Result> {
     frames?.close()
     await desktop?.close().catch(() => console.warn('Sitzung konnte nicht geschlossen werden.'))
     running = undefined
-    pending = undefined
   }
 }
 
@@ -302,6 +278,7 @@ function setupIpc() {
   ipcMain.on('clear-marker', clearMarker)
   ipcMain.on('clear', () => {
     conversation.clear()
+    downloads.clear()
     clearMarker()
   })
   ipcMain.handle('key', async (_, value, gateway = false) => {
@@ -322,16 +299,9 @@ function setupIpc() {
     }
   })
   ipcMain.handle('desktop', () => desktopStatus())
-  ipcMain.handle('targets', () => listTargets())
   ipcMain.handle('start', (_, input) => start(input))
   ipcMain.handle('speech', (_, samples, language) => transcribe(samples, languageOf(language)))
   ipcMain.on('cancelSpeech', cancelSpeech)
-  ipcMain.on('answer', (_, id, yes) => {
-    if (pending && pending.id === id) {
-      pending.resolve(yes === true)
-      pending = undefined
-    }
-  })
   ipcMain.on('stop', stop)
   ipcMain.on('hide', () => (toggle ? win.hide() : win.minimize()))
   ipcMain.on('quit', () => app.quit())
@@ -379,6 +349,7 @@ async function createWindow() {
   contents.on('did-start-loading', () => {
     haltAll()
     conversation.clear()
+    downloads.clear()
   })
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     callback(
@@ -399,7 +370,7 @@ async function createWindow() {
   setupIpc()
   if (!smoke && !resources) {
     toggle = globalShortcut.register('CommandOrControl+Shift+Space', () =>
-      win.isFocused() && !pending ? win.hide() : show(),
+      win.isFocused() ? win.hide() : show(),
     )
     halt = globalShortcut.register('CommandOrControl+Shift+Escape', haltAll)
   }

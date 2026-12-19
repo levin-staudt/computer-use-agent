@@ -38,7 +38,7 @@ export async function nativeTrial() {
             let requested = false,
               approvals = 0
             return {
-              task: 'Klicke einmal auf Test bestätigen.',
+              task: 'Bestätige bitte den Test.',
               tools: session.tools.filter((t) => ['desktop_snapshot', 'desktop_click'].includes(t.name)),
               async approve(message) {
                 return (

@@ -23,7 +23,7 @@ export async function checkInterface(win: BrowserWindow) {
       await fit()
       await click('[data-action=back]')
       await fit()
-      if(document.documentElement.lang!==lang || get('.scope span').textContent!==(lang==='en'?'Choose app':'App wählen')) throw Error('Wrong locale')
+      if(document.documentElement.lang!==lang || !get('.model span').textContent.includes('DeepSeek') || get('.scope')) throw Error('Wrong model header')
       if(innerWidth>432 || innerHeight>175) throw Error('Idle surface too large '+innerWidth+' × '+innerHeight)
       for(const button of document.querySelectorAll('.controls button')){
         if(button.scrollWidth>button.clientWidth+1) throw Error('Clipped control '+button.textContent)
@@ -32,16 +32,10 @@ export async function checkInterface(win: BrowserWindow) {
       if(get('.modes [aria-pressed=true]').dataset.mode!=='guide') throw Error('Guide mode')
       await click('[data-mode=drive]')
       if(get('.modes [aria-pressed=true]').dataset.mode!=='drive') throw Error('Drive mode')
-      await click('.scope')
+      await click('.model')
       await fit()
-      await click('[data-action=back]')
-    }
-    const info=await window.glide.settings()
-    if(info.gateway && info.hasKey){
-      await click('.live')
-      await fit()
-      await click('.approval button')
-      if(get('.approval'))throw Error('Live consent stayed open')
+      if(!get('.modelMenu [data-model][aria-pressed=true]') || !get('.modelMenu [data-reasoning][aria-pressed=true]')) throw Error('Missing model preference')
+      await click('.model')
       await fit()
     }
     if(innerHeight>175) throw Error('Window did not shrink')

@@ -19,7 +19,10 @@ if (!process.versions.electron) {
     delete env.AI_GATEWAY_API_KEY
     env.DEEPSEEK_API_KEY = 'offline-only-interaction'
     const result = spawnSync(electron, [__filename, '--user-data-dir=' + profile], {
-      env, stdio: 'inherit', timeout: 60000, killSignal: 'SIGKILL',
+      env,
+      stdio: 'inherit',
+      timeout: 60000,
+      killSignal: 'SIGKILL',
     })
     if (result.error) throw result.error
     code = result.status ?? 1
@@ -30,7 +33,8 @@ if (!process.versions.electron) {
 }
 const { app, globalShortcut } = electron
 const dir = app.commandLine.getSwitchValue('user-data-dir')
-if (!dir || process.env.DEEPSEEK_API_KEY !== 'offline-only-interaction') throw Error('Run with npm run test:interaction')
+if (!dir || process.env.DEEPSEEK_API_KEY !== 'offline-only-interaction')
+  throw Error('Run with npm run test:interaction')
 const name = 'Glide' + randomBytes(4).toString('hex')
 const executable = join(dir, name)
 copyFileSync('/usr/bin/python3', executable)
@@ -52,12 +56,32 @@ const wait = async (check, label) => {
 let hold = false
 globalThis.fetch = async (url, init) => {
   assert.equal(url, 'https://api.deepseek.com/chat/completions')
+  const { messages, model, thinking, reasoning_effort } = JSON.parse(init.body)
+  assert.equal(model, 'deepseek-v4-pro')
+  assert.equal(thinking.type, 'enabled')
+  assert.equal(reasoning_effort, 'low')
+  const data = messages.at(-1).role === 'tool' ? messages.at(-1).content : messages.at(-2).content
+  if (data.includes('Visible windows')) {
+    const row = data.split('\n').find((line) => line.startsWith('["w') && line.includes(name))
+    assert.ok(row)
+    const message = {
+      tool_calls: [
+        {
+          id: 'switch',
+          type: 'function',
+          function: {
+            name: 'desktop_switch',
+            arguments: JSON.stringify({ window: JSON.parse(row)[0] }),
+          },
+        },
+      ],
+    }
+    return Response.json({ choices: [{ message, finish_reason: 'tool_calls' }] })
+  }
   if (hold)
     return new Promise((_, reject) =>
       init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true }),
     )
-  const { messages } = JSON.parse(init.body)
-  const data = messages.at(-1).role === 'tool' ? messages.at(-1).content : messages.at(-2).content
   const ref = data.match(/^\["(@[^"]+:e\d+)","button","Test bestätigen"/m)?.[1]
   assert.ok(data.includes(name), data)
   const message = data.includes('Bestätigt')
@@ -105,17 +129,21 @@ async function test(win) {
   await snap('settings')
   await click('[data-action=back]')
   await snap('idle')
-  await click('.scope')
-  await input('.picker input', name)
-  await snap('scope')
-  await click('.picker .primary')
-  assert.equal(await run('document.querySelector(".scope span").textContent'), name)
+  await click('.model')
+  await snap('models')
+  await click('[data-model=deepseek-flash]')
+  await click('[data-reasoning=off]')
+  assert.equal(await run('document.querySelector(".model span").textContent'), 'DeepSeek Flash · Off')
+  await click('[data-model=deepseek-v4-pro]')
+  await click('[data-reasoning=low]')
+  await click('.model')
+  assert.ok(await run('!document.querySelector(".scope") && !window.glide.answer'))
   const windowId = xdo('search', '--onlyvisible', '--name', '^' + name + '$')
     .split('\n')
     .at(-1)
   const home = win.getBounds()
   const submit = async () => {
-    await input('textarea', 'Click the test button')
+    await input('textarea', 'Please confirm the test')
     await click('.send')
     await wait(() => globalShortcut.isRegistered('Escape'), 'global Escape')
     await wait(() => xdo('getactivewindow') === windowId, 'GTK focus')
@@ -139,25 +167,20 @@ async function test(win) {
   await snap('running')
   await stopped()
   await wait(() => win.getBounds().x === home.x && win.getBounds().y === home.y, 'position restore')
-  hold = false
+  // The operator can take over during inference, without waiting for a click.
   xdo('mousemove', 60, 480)
   await submit()
-  await wait(() => run('!!document.querySelector(".approval")'), 'approval')
-  await snap('approval')
-  await stopped()
-  // Place the button beneath Glide, then make sure delivery still hits only GTK.
+  xdo('mousemove', 200, 500)
+  await wait(() => run('document.querySelector(".status strong")?.textContent==="Stopped"'), 'mouse takeover')
+  assert.ok(!output.includes('confirmed'))
+  await click('.next button:last-child')
+  hold = false
   xdo('windowmove', windowId, home.x, 0)
   await submit()
-  await wait(() => run('!!document.querySelector(".approval")'), 'second approval')
-  win.focus()
-  await wait(() => win.isFocused(), 'manual approval focus')
-  await click('.approval .primary')
   await wait(() => run('!!document.querySelector(".status .success")'), 'verified click')
   assert.equal(output.split('confirmed').length, 2)
   await snap('result')
-  console.log(
-    'English UI, focus-independent Escape during inference and approval, position restore and foreground click passed.',
-  )
+  console.log('Model selector, Escape, mouse takeover and foreground click without approval passed.')
 }
 app.once('browser-window-created', (_, win) => {
   win.webContents.once('did-finish-load', async () => {

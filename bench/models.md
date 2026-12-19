@@ -1,6 +1,6 @@
 # DeepSeek im Glide-Testformular
 
-Am 19. Dezember 2026 speicherten alle sechs Varianten die Notiz in allen drei Durchläufen korrekt und genau einmal. Glide meldete keinen falschen Erfolg und der Test erkannte keinen Sicherheitsverstoß. **Flash ohne Reasoning** hatte auf diesem Formular die niedrigste mediane Laufzeit und die geringsten geschätzten Kosten. Die App behält diese Voreinstellung.
+Am 19. Dezember 2026 speicherten alle sechs Varianten die Notiz in allen drei Durchläufen korrekt und genau einmal. Glide meldete keinen falschen Erfolg und der Test erkannte keinen Sicherheitsverstoß. **Flash ohne Reasoning** hatte auf diesem Formular die niedrigste mediane Laufzeit und die geringsten geschätzten Kosten. Das war die frühere Voreinstellung. Die Desktop-App startet jetzt mit V4 Pro und niedriger Denkstufe. Der historische Test liefert keinen Qualitätsvergleich für komplexe Aufgaben.
 
 | Modell | Reasoning | Erste Aktion | Abschluss | Spanne bis Abschluss | API-Aufrufe gesamt | Token je Aufgabe | Davon Reasoning | USD je Aufgabe¹ |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -19,7 +19,9 @@ Die Zeiten sind Mediane ab Aufgabenstart einschließlich Modellaufrufen und Prü
 
 Der Live-Test verwendete die DeepSeek Chat Completions API, den Glide-Agenten und ein simuliertes Formular (`form-v1`, Deutsch, Titel und Inhalt eintragen und speichern). Jede Variante lief dreimal hintereinander. Netzwerk, Auslastung und Prompt-Cache können das Ergebnis beeinflussen. Die Stichprobe erlaubt keine belastbare Rangfolge bei komplexen Aufgaben, keine Aussage über native Eingabelatenz und keine Schätzung von p95. Es gab keine Bildschirmbilder und keine Sprachverarbeitung. [DeepSeek dokumentiert](https://api-docs.deepseek.com/guides/thinking_mode/) zusätzlich die Stufe `max`. Für diesen Vergleich blieben die kostenpflichtigen Läufe auf `off`, `low` und `high` begrenzt.
 
-## Wiederholen
+## Neue Messreihe
+
+Seit `form-natural-v2` ist die Aufgabe kürzer und enthält keine Bedienhinweise. Die folgenden Befehle messen jetzt diese neue Version.
 
 Boat mit Ubuntu 24.04.4 LTS x64, vier AMD-EPYC-vCPUs, 8 GB RAM, Node 24.22.1 für den Build und Electron 45.8.2 mit Node 24.24.0 für den Live-Test. Isolierter Klon von `8d0acb72` mit uncommitteten Änderungen für Modellauswahl und Messung. Die Abhängigkeiten stammten per Symlink aus der Installation mit dem gleichen Lockfile in derselben VM. Die sechs lokalen JSON-Berichte liegen im ignorierten Verzeichnis `bench-results/models/` und enthalten Modell, Stufe, Laufzeiten und Tokenzahlen.
 

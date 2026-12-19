@@ -132,7 +132,7 @@ svg {
   flex: none;
   stroke-width: 1.75;
 }
-header button:not(.scope, .stop),
+header button:not(.model, .stop),
 .mic,
 .optionsToggle,
 .next button[title] {
@@ -143,20 +143,19 @@ header button:not(.scope, .stop),
 header button {
   color: var(--muted);
 }
-.scope {
+.model {
   max-width: 51%;
   padding: 0 5px;
   min-width: 0;
 }
-.scope span,
-.targets span,
+.model span,
 .status strong,
 .task {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.scope svg:last-child:not(:first-child),
+.model svg:last-child:not(:first-child),
 .logToggle svg:last-child {
   width: 12px;
   height: 12px;
@@ -326,7 +325,7 @@ p {
   margin-bottom: 0;
 }
 .setting .row,
-.targets button {
+.modelMenu .row {
   justify-content: space-between;
 }
 .language > svg {
@@ -373,29 +372,28 @@ kbd {
   box-shadow: 0 0 0 1px #0002;
   border-radius: 4px;
 }
-.picker {
-  padding: 14px 16px;
+.modelMenu {
+  padding: 4px 2px 12px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
 }
-.targets {
-  max-height: 179px;
-  overflow: auto;
-  scrollbar-width: thin;
+.modelMenu .row {
+  margin-bottom: 7px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
-.targets:not(:empty) {
-  margin: 10px 0;
+.modelMenu p {
+  color: var(--muted);
+  line-height: 1.45;
 }
-.targets button {
-  width: 100%;
-  height: 34px;
-  text-align: left;
-  gap: 8px;
+.modelMenu button {
+  min-height: 24px;
+  padding: 0 9px;
 }
-.targets span {
-  flex: 1;
-}
-.targets [aria-pressed='true'] {
-  background: #f1f0ff;
-  color: #4e46c4;
+.model[aria-expanded='true'] {
+  color: var(--brand);
+  background: #f3f2ff;
 }
 .options {
   display: grid;
@@ -482,7 +480,6 @@ input[type='checkbox'] {
   transform: rotate(180deg);
 }
 .message,
-.approval p,
 .log {
   max-height: min(170px, calc(var(--height) * 0.22));
   overflow-y: auto;
@@ -493,16 +490,6 @@ input[type='checkbox'] {
 .message {
   margin: 8px 0;
   font-size: 13.5px;
-}
-.approval {
-  padding: 11px;
-  background: var(--wash);
-  border-radius: 9px;
-  margin-top: 8px;
-}
-.approval .row {
-  margin-top: 10px;
-  justify-content: flex-end;
 }
 .log {
   margin-top: 8px;
@@ -556,7 +543,7 @@ input[type='checkbox'] {
     font-size: 0;
     gap: 0;
   }
-  .scope {
+  .model {
     max-width: 41%;
   }
 }

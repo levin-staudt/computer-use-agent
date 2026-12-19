@@ -30,14 +30,12 @@ const bridge: Bridge = {
       ipcRenderer.off('live', listener)
     }
   },
-  targets: () => ipcRenderer.invoke('targets'),
   desktop: () => ipcRenderer.invoke('desktop'),
   resize: (height) => ipcRenderer.send('resize', height),
   hide: () => ipcRenderer.send('hide'),
   quit: () => ipcRenderer.send('quit'),
   start: (request) => ipcRenderer.invoke('start', request),
   stop: () => ipcRenderer.send('stop'),
-  answer: (id, yes) => ipcRenderer.send('answer', id, yes),
   speech: (samples, language) => ipcRenderer.invoke('speech', samples, language),
   cancelSpeech: () => ipcRenderer.send('cancelSpeech'),
   onProgress(callback) {

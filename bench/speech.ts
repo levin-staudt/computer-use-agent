@@ -7,7 +7,7 @@ import { Transcription } from '../src/main/transcription'
 
 // Generate only the fixed prompt. No microphone, user recordings or desktop access.
 async function synthesize() {
-  const phrase = 'Trage in das Feld Titel das Wort Ausflug ein.'
+  const phrase = 'Nenn die Notiz Ausflug.'
   if (process.platform !== 'darwin' && process.platform !== 'linux')
     throw Error('Die Teststimme erfordert macOS oder Linux.')
   const dir = await mkdtemp(join(tmpdir(), 'glide-speech-'))

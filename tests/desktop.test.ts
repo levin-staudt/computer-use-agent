@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { listTargets, beginDesktop, desktopStatus, desktopTools, type Marker } from '../src/core/desktop'
+import { beginComputer, beginDesktop, desktopStatus, desktopTools, type Marker } from '../src/core/desktop'
 import { eligibleAction } from '../src/core/decisions'
 import type { Args } from '../src/core/types'
 
@@ -400,63 +400,110 @@ test('wait ignores ref churn, reports a real change, and respects cancellation',
   assert.equal(index, 3)
 })
 
-test('picker exposes only unique visible names and no PIDs or malformed targets', async () => {
-  const names = await listTargets(async () => [
-    { ...w, app_name: 'B' },
-    { ...w, app_name: 'A' },
-    { ...w, app_name: 'B' },
-    { ...w, app_name: 'hidden', visible: false },
-    { ...w, app_name: 'Terminal' },
-    { ...w, app_name: '--app' },
-    { ...w, app_name: 'self', pid: process.pid },
-  ])
-  assert.deepEqual(names, ['A', 'B'])
+test('the model cannot target malformed, hidden or self windows', async () => {
+  const desktop = await beginComputer(signal, async ([command]) =>
+    command === 'session'
+      ? { session_id: 'test' }
+      : [
+          { ...w, app_name: 'Editor' },
+          { ...w, app_name: 'hidden', visible: false },
+          { ...w, app_name: 'Terminal' },
+          { ...w, app_name: '--app' },
+          { ...w, app_name: 'self', pid: process.pid },
+        ],
+  )
+  const { text } = await desktop.tools.find((t) => t.name === 'desktop_windows')!.run({}, signal)
+  assert.match(text, /Editor/)
+  assert.doesNotMatch(text, /hidden|Terminal|--app|self/)
+  await desktop.close()
 })
 
-test('Linux Chromium activates buttons via verified keyboard focus, never after focus loss', {
-  skip: process.platform !== 'linux',
-}, async () => {
-  for (const focused of [true, false]) {
-    const calls: string[][] = []
-    const app = 'chrome'
-    const tools = desktopTools(app, async argv => {
-      calls.push(argv)
-      switch (argv[0]) {
-        case 'list-windows': return [{ ...w, app_name: app }]
-        case 'snapshot': return {
-          ...fixture, app, tree: { ...fixture.tree.children[0], available_actions: ['Click', 'SetFocus'] },
+test(
+  'Linux Chromium activates buttons via verified keyboard focus, never after focus loss',
+  {
+    skip: process.platform !== 'linux',
+  },
+  async () => {
+    for (const focused of [true, false]) {
+      const calls: string[][] = []
+      const app = 'chrome'
+      const tools = desktopTools(app, async (argv) => {
+        calls.push(argv)
+        switch (argv[0]) {
+          case 'list-windows':
+            return [{ ...w, app_name: app }]
+          case 'snapshot':
+            return {
+              ...fixture,
+              app,
+              tree: { ...fixture.tree.children[0], available_actions: ['Click', 'SetFocus'] },
+            }
+          case 'is':
+            return { applicable: true, property: argv[3], result: argv[3] === 'visible' || focused, ref }
+          case 'get':
+            return { live: true, ref, property: 'bounds', value: bounds }
+          default:
+            return {}
         }
-        case 'is': return { applicable: true, property: argv[3], result: argv[3] === 'visible' || focused, ref }
-        case 'get': return { live: true, ref, property: 'bounds', value: bounds }
-        default: return {}
-      }
-    })
-    await tools.find(t => t.name === 'desktop_snapshot')!.run({}, signal)
-    const click = tools.find(t => t.name === 'desktop_click')!
-    assert.match(click.approval!({ ref })!, /Enter/)
-    const result = click.run({ ref }, signal)
-    if (focused) await result
-    else await assert.rejects(result, /Fokus/)
-    assert.equal(calls.filter(a => a[0] === 'focus').length, 1)
-    for (const argv of calls.filter(a => ['snapshot', 'is', 'get', 'focus'].includes(a[0])))
-      assert.deepEqual(argv.slice(-2), ['--timeout-ms', '10500'])
-    assert.equal(calls.filter(a => a[0] === 'press').length, Number(focused))
-    assert.ok(!calls.some(a => a[0] === 'click'))
-    if (focused) assert.deepEqual(calls.at(-1), ['press', 'return', '--window-id', w.id, '--headed'])
-  }
+      })
+      await tools.find((t) => t.name === 'desktop_snapshot')!.run({}, signal)
+      const click = tools.find((t) => t.name === 'desktop_click')!
+      assert.match(click.approval!({ ref })!, /Enter/)
+      const result = click.run({ ref }, signal)
+      if (focused) await result
+      else await assert.rejects(result, /Fokus/)
+      assert.equal(calls.filter((a) => a[0] === 'focus').length, 1)
+      for (const argv of calls.filter((a) => ['snapshot', 'is', 'get', 'focus'].includes(a[0])))
+        assert.deepEqual(argv.slice(-2), ['--timeout-ms', '10500'])
+      assert.equal(calls.filter((a) => a[0] === 'press').length, Number(focused))
+      assert.ok(!calls.some((a) => a[0] === 'click'))
+      if (focused) assert.deepEqual(calls.at(-1), ['press', 'return', '--window-id', w.id, '--headed'])
+    }
+  },
+)
+
+test(
+  'Linux Chromium download history requires confirmation and a fresh window',
+  {
+    skip: process.platform !== 'linux',
+  },
+  async () => {
+    const { tool, observe, calls, data } = fake('chrome')
+    const args = { key: 'ctrl+j' }
+    await observe()
+    assert.equal(eligibleAction(tool('press').approval!(args)!), false)
+    data.windows.push({ ...data.windows[0], id: 'temporary' })
+    setTimeout(() => data.windows.pop(), 80)
+    await observe()
+    await tool('press').run(args, signal)
+    assert.deepEqual(calls.at(-1)?.argv, ['press', 'ctrl+j', '--window-id', w.id, '--headed'])
+    await assert.rejects(tool('press').run(args, signal))
+  },
+)
+
+test('file manager exposes the current folder and supports native keyboard search', async () => {
+  const { tool, data, observe, calls } = fake(
+    process.platform === 'darwin' ? 'Finder' : process.platform === 'win32' ? 'explorer.exe' : 'nautilus',
+  )
+  data.snapshot.window = { id: w.id, title: 'Documents' }
+  assert.match((await observe()).text, /Documents/)
+  const key = process.platform === 'darwin' ? 'cmd+f' : 'ctrl+f'
+  await tool('press').run({ key }, signal)
+  assert.equal(calls.at(-1)?.argv[1], key)
 })
 
-test('Linux Chromium download history requires confirmation and a fresh window', {
-  skip: process.platform !== 'linux',
-}, async () => {
-  const { tool, observe, calls, data } = fake('chrome')
-  const args = { key: 'ctrl+j' }
-  await observe()
-  assert.equal(eligibleAction(tool('press').approval!(args)!), false)
-  data.windows.push({ ...data.windows[0], id: 'temporary' })
-  setTimeout(() => data.windows.pop(), 80)
-  await observe()
-  await tool('press').run(args, signal)
-  assert.deepEqual(calls.at(-1)?.argv, ['press', 'ctrl+j', '--window-id', w.id, '--headed'])
-  await assert.rejects(tool('press').run(args, signal))
+test('revealing a file cannot activate a selected document or repeat a download', async () => {
+  const { taskPolicy } = await import('../src/core/session')
+  const history = new Set<string>()
+  const reveal = taskPolicy('Where is my document?', history)
+  assert.throws(() => reveal.beforeKey('return', ['shopping.txt']))
+  assert.doesNotThrow(() => reveal.beforeKey('return', ['Downloads']))
+  assert.doesNotThrow(() => taskPolicy('Öffne meine Notiz.', history).beforeKey('return', ['note.txt']))
+  const first = taskPolicy('Save this as text', history)
+  first.beforeClick('chrome', 'Notizbuch', 'TXT herunterladen', ['Notiz', 'Brot'])
+  assert.throws(() => reveal.beforeClick('chrome', 'Notizbuch', 'TXT herunterladen', ['Notiz', 'Brot']))
+  assert.doesNotThrow(() =>
+    reveal.beforeClick('chrome', 'Notizbuch', 'TXT herunterladen', ['Notiz', 'Kaffee']),
+  )
+  assert.doesNotThrow(() => reveal.beforeClick('chrome', 'Notizbuch', 'Next', []))
 })

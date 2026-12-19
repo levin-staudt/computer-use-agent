@@ -3,8 +3,15 @@ import assert from 'node:assert/strict'
 import { Turns, voiceCommand } from '../src/ui/turns'
 import type { Request } from '../src/shared'
 
-const req: Request = { task: 'A', target: '', auto: false, vision: false, mode: 'drive', followUp: false }
-test('interruption cancels approval, drops queued corrections, waits for cleanup', async () => {
+const req: Request = {
+  task: 'A',
+  model: 'deepseek-v4-pro',
+  reasoning: 'low',
+  vision: false,
+  mode: 'drive',
+  followUp: false,
+}
+test('interruption cancels execution, drops queued corrections, waits for cleanup', async () => {
   const events: string[] = []
   let release!: () => void
   const waiting = new Promise<void>((resolve) => {

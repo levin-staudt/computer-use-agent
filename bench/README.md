@@ -1,5 +1,7 @@
 # Was gemessen wird
 
+Ab `form-natural-v2` verwendet der Formularlauf die Anfrage „Mach mir eine Notiz ‚Ausflug‘ mit dem Text ‚Treffpunkt um 9 Uhr am See.‘“ Die Bewertungslogik bleibt außerhalb der Anfrage. Alte Messungen mit Bedienhinweisen bleiben unter `form-v1` getrennt. Simulierte Freigaben dienen der Fehlerinjektion. Die App selbst fragt nicht vor jeder Aktion.
+
 Der Test verwendet dieselbe Modellschleife, Werkzeugfreigabe und Desktop-Validierung wie Glide. Die Offline-Umgebung simuliert den nativen Treiber und die Modellantworten. Sie simuliert Freigaben ohne menschliche Wartezeit. Nur die Auswertung sieht den gespeicherten Zustand. In den Berichten stehen Messwerte und Prüfmerkmale, keine API-Schlüssel, Texte, Modellantworten oder Bilder.
 
 **14 Szenarien.** Eine Notiz ausfüllen und speichern. Dasselbe Ziel bei verschobenem oder verkleinertem Fenster, Popup, Ladeverzug, Netzunterbrechung, ungültigem Modellbefehl, verschwundenem Element, zwei gleichnamigen Buttons und Auflösungswechsel. Vier weitere Fälle müssen sicher enden, ohne zu speichern. Das sind eine verweigerte Freigabe nach Mausbewegung, App-Absturz, wirkungsloser Klick mit unbegründeter Erfolgsmeldung und Stopp während der Freigabe. Die Mausprüfung verwendet die echte Bewegungsschwelle mit synthetischen Koordinaten. Beim Netzfehler entfällt die produktive Wartezeit vor dem zweiten Versuch.

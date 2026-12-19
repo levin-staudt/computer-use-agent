@@ -1,8 +1,8 @@
 # Glide
 
-Schwebender Desktop-Assistent mit Electron, React, TypeScript, DeepSeek Flash und der nativen Rust-CLI agent-desktop 1.4.1. Unter „Einstellungen“ → „Sprache“ kannst du zwischen Deutsch und Englisch wechseln. Glide merkt sich die Auswahl für Oberfläche, Antworten, Diktat und Live-Sprache. Es gibt keinen lokalen Webserver.
+Schwebender Desktop-Assistent mit Electron, React, TypeScript, DeepSeek und der nativen Rust-CLI agent-desktop 1.4.1. Unter „Einstellungen“ → „Sprache“ kannst du zwischen Deutsch und Englisch wechseln. Glide merkt sich die Auswahl für Oberfläche, Antworten, Diktat und Live-Sprache. Es gibt keinen lokalen Webserver.
 
-[Performance-Verlauf nach Commit](perf/README.md) · [DeepSeek-Modellvergleich](bench/models.md) · [Benchmark-Anleitung](bench/README.md) · [PDF-Praxistest](bench/fixtures/README.md)
+[Performance-Verlauf nach Commit](perf/README.md) · [DeepSeek-Modellvergleich](bench/models.md) · [Benchmark-Anleitung](bench/README.md) · [PDF-Praxistest](bench/fixtures/README.md) · [Vergleich mit Skydive](agents/skydive.md)
 
 ## Start
 
@@ -17,41 +17,41 @@ npm start
 
 Beim ersten Start den eigenen DeepSeek-Schlüssel in den Einstellungen eingeben. Glide speichert ihn über Electron safeStorage verschlüsselt im Benutzerprofil außerhalb des Repositories. Unter Linux ist dafür ein unterstützter Schlüsselspeicher nötig. Alternativ wird DEEPSEEK_API_KEY aus der Umgebung des Prozesses gelesen. Ein gesetzter Umgebungswert hat Vorrang. Für einen Import über eine sichere Dateiumleitung gibt es nach dem Build auch `node launch.mjs --import-key < /pfad/zur/geschützten/datei`.
 
-Die KI-Planung nutzt weiter DeepSeek Flash. Für die optionalen Live-Funktionen gibt es einen getrennten Vercel-AI-Gateway-Schlüssel in den Einstellungen. Alternativ unterstützt Glide `AI_GATEWAY_API_KEY` oder nach dem Build `node launch.mjs --import-gateway-key < /pfad/zur/geschützten/datei`. Schlüssel nur über sichere Eingaben übermitteln.
+Die Kopfzeile zeigt das aktive Modell und die Denkstufe. Ein Klick öffnet den Wechsel zwischen DeepSeek V4 Pro und Flash sowie aus, niedrig, hoch oder maximal. Voreingestellt ist V4 Pro mit niedriger Denkstufe. Glide speichert die Auswahl lokal. Im Protokoll bleibt die Auswahl des letzten Laufs sichtbar. Für die optionalen Live-Funktionen gibt es einen getrennten Vercel-AI-Gateway-Schlüssel in den Einstellungen. Alternativ unterstützt Glide `AI_GATEWAY_API_KEY` oder nach dem Build `node launch.mjs --import-gateway-key < /pfad/zur/geschützten/datei`. Schlüssel nur über sichere Eingaben übermitteln.
 
 ## Live und Führung
 
-- Über „App wählen“ eine geöffnete App wählen. Die Vorschläge werden lokal ermittelt. Erst die Freigabe erlaubt das Auslesen der gewählten App bei Aufträgen.
-- „Zeigen“ erlaubt nur Lesen, Beobachten und Markieren. Beispiel „Zeig mir, wo ich die Ansicht vergrößern kann.“ Glide ermittelt die Position des Elements über die Bedienungshilfen. Ein durchklickbarer Hinweis erscheint für zwölf Sekunden. „Markierung aus“ entfernt ihn früher. Wenn Positionen fehlen, bleibt die Textanleitung.
-- „Ausführen“ kann im freigegebenen Fenster klicken, Text eingeben und ausgewählte Tastenkürzel verwenden. Ein Folgeauftrag kann an die letzte Antwort anknüpfen. Der Modus lässt sich zwischen zwei Aufträgen wechseln. „Neuer Auftrag“ oder eine neue App-Auswahl löscht den Gesprächskontext. Glide hält nur die letzten fünf Aufträge und kurze Ergebniszusammenfassungen im Speicher.
-- „Live“ oder ⌘D bzw. Strg+D im Fenster aktiviert nach Einwilligung die Sprachsteuerung in der gewählten Sprache. [Scribe v2 Realtime](https://vercel.com/ai-gateway/models/elevenlabs/scribe-v2-realtime) verarbeitet über Vercel kontinuierlich 16-kHz-Mono-Audio. Nach einer erkannten Sprechpause startet der transkribierte Auftrag automatisch. Auch Hintergrundgeräusche oder andere Personen können Befehle auslösen. „Stumm“ beendet nur den Audiostream. Ausblenden und das Zeitlimit von fünf Minuten schließen ihn ebenfalls. Der normale Mikrofonknopf bleibt ein lokales, editierbares Diktat.
+- Einfach das Ziel nennen. Glide erkennt sichtbare Fenster, kann zwischen ihnen wechseln und eine Auswahl gängiger grafischer Programme starten. Die Auswahl der Startprogramme ist je Betriebssystem in [desktop.ts](src/core/desktop.ts) definiert. Andere unterstützte Apps lassen sich bedienen, wenn sie geöffnet sind.
+- „Zeigen“ kann Fenster in den Vordergrund holen, lesen und Elemente markieren. Es tippt und klickt nicht. Das Overlay verschwindet nach zwölf Sekunden oder über „Markierung aus“.
+- „Ausführen“ arbeitet sofort und ohne Bestätigungsdialoge über die sichtbare Oberfläche. Folgeaufträge können sich auf frühere Ergebnisse und andere Apps beziehen. „Neuer Auftrag“ löscht den Gesprächskontext. Glide hält die letzten fünf Aufträge und kurze Ergebniszusammenfassungen im Speicher.
+- „Live“ oder ⌘D bzw. Strg+D im Fenster aktiviert die Sprachsteuerung in der gewählten Sprache. [Scribe v2 Realtime](https://vercel.com/ai-gateway/models/elevenlabs/scribe-v2-realtime) verarbeitet über Vercel kontinuierlich 16-kHz-Mono-Audio. Nach einer erkannten Sprechpause startet der transkribierte Auftrag automatisch. Auch Hintergrundgeräusche oder andere Personen können Befehle auslösen. „Stumm“ beendet nur den Audiostream. Ausblenden und das Zeitlimit von fünf Minuten schließen ihn ebenfalls. Der normale Mikrofonknopf bleibt ein lokales, editierbares Diktat.
 - Neue Sprache unterbricht einen laufenden Auftrag beim ersten erkannten Textfragment. Auch Tippen im Eingabefeld unterbricht ihn. Bereits ausgelöste Aktionen können noch wirksam werden. „Stopp“ als eigenständige Äußerung beendet im Live-Modus auch das Zuhören. Für sofortigen Abbruch die Stopptaste oder das globale Kürzel verwenden.
-- Optional nimmt Glide während der Aufgabe ungefähr jede Sekunde ein Bild des Zielfensters auf. Nur das jeweils neueste veränderte Bild wird bei der nächsten Modellanfrage übernommen, maximal zwölf Aktualisierungen pro Auftrag. Ein zuvor gesendetes Bild kann im Modellkontext bleiben, bis es ersetzt wird. Fensterbilder können sensible Daten enthalten. Ohne diese Option werden Screenshots jeweils einzeln angefragt.
-- Optional kann Glide einzelne Navigations- oder Rechnerklicks automatisieren. Die App prüft zuerst lokal eine enge Liste erlaubter Ziele. Nur geeignete Vorschläge werden zusammen mit dem Auftrag über Vercel an [GPT-6 Luna Decisions](https://vercel.com/ai-gateway/models/openai/gpt-6-luna-decisions) geschickt. Bei geringer Konfidenz, Netzwerkfehlern oder Mausbewegung bleibt die manuelle Bestätigung. Modellurteile können falsch sein. Die Zusatzoptionen bleiben für Folgeaufträge aktiv, bis du sie abwählst oder mit „Neuer Auftrag“ zurücksetzt.
+- Das Reglersymbol aktiviert bei Bedarf Fensterbilder. Nur dann kann Glide Bilder der verwendeten Fenster an DeepSeek schicken. Bei einem Fensterwechsel wird die Erfassung neu gestartet. Bilder können sensible Daten enthalten.
+- Wenn du die Maus zwischen Aktionen bewegst, stoppt Glide. Während einer laufenden Eingabe kann Glide eigene Cursorbewegungen nicht sicher von menschlichen unterscheiden. Verwende dann Esc.
 - DeepSeek und Gateway-Nutzung können Kosten verursachen. Die Sprachverbindung wird nach gestreamter Zeit abgerechnet. Aktiviere sie nur in einer geeigneten Testumgebung.
 
 ## Ausprobieren
 
-1. Mit „App wählen“ ein einzelnes sichtbares Fenster freigeben. Ohne Auswahl kann Glide Fragen beantworten und hat keine Aktionswerkzeuge.
-2. Beispiel für „Zeigen“ in einem Editor ist „Zeig mir, wo ich eine neue Notiz anlege.“ Für „Ausführen“ etwa „Schreibe Ausflug in das leere Titelfeld und prüfe das Ergebnis.“
-3. Für Dateiaufgaben den Finder, Explorer oder einen unterstützten Linux-Dateimanager öffnen. Die Auswahl prüfen und erst dann eine Aktion freigeben. „Freigabe aufheben“ entfernt den App-Zugriff.
+1. Zum Beispiel „Schreib mir eine Textdatei mit der Einkaufsliste Milch, Brot und Kaffee.“
+2. Anschließend „Zeig mir die Datei im Dateimanager.“
+3. Im Modus „Zeigen“ etwa „Wo ändere ich hier die Schriftgröße?“
 4. Über das Mikrofon bis zu 29 Sekunden auf Deutsch oder Englisch diktieren. Ein zweiter Klick beendet die Aufnahme. Whisper Tiny verarbeitet den Ton lokal und lädt beim ersten Mal die Modellgewichte von Hugging Face. Text prüfen und mit Enter absenden. Umschalt+Enter erzeugt eine neue Zeile.
 
 ### Fenster und Stopp
 
 - **Esc** stoppt den laufenden Auftrag auch in anderen Apps und beendet die Spracheingabe. Ist die Taste belegt, versucht Glide **F8**. Die tatsächlich verfügbare Taste erscheint neben „Stopp“. Im Leerlauf gibt Glide die Taste wieder frei. Bereits ausgeführte Eingaben bleiben wirksam.
 - **⌘⇧Leertaste** blendet Glide auf dem Mac ein und aus. **⌘⇧Esc** bleibt als zusätzliches Stoppkürzel erhalten. Unter Windows und Linux entspricht Strg der Befehlstaste. Verfügbarkeit und Verhalten hängen vom Betriebssystem ab.
-- Die Kopfzeile lässt sich verschieben. Während der Ausführung weicht Glide dem Mauszeiger und dem nächsten Eingabeziel aus. Bei einer Freigabe hält es still. Danach bewegt es sich wieder und kehrt am Ende zur Ausgangsposition zurück. Bei Platzmangel wird der Zielpunkt priorisiert. Wenn sich das Fenster nicht ausreichend verschieben lässt, reicht es Klicks während der Aktion durch.
-- Das Protokollsymbol öffnet die einzelnen Schritte und das Korrekturfeld. Das Reglersymbol neben den Modi zeigt die Optionen für Fensterbilder und automatische Klicks an, sobald eine App freigegeben ist.
+- Die Kopfzeile lässt sich verschieben. Während der Ausführung weicht Glide dem Mauszeiger und dem nächsten Eingabeziel aus und kehrt am Ende zur Ausgangsposition zurück. Bei Platzmangel wird der Zielpunkt priorisiert.
+- Das Protokollsymbol öffnet die einzelnen Schritte und das Korrekturfeld.
 
 ## Zugriff und Grenzen
 
-- Glide bietet dem Modell weder Dateizugriff noch Shell-Befehle an. Nutzereingaben erfolgen über die sichtbare App. Für den Papierkorb braucht das Tastenkürzel eine lesbare Auswahl, einen vollständigen Fensterzustand und deine Bestätigung. Das Verhalten hängt vom Dateimanager und dem Datenträger ab. Kein Test löscht echte Dateien. Vorhandene Daten älterer Versionen bleiben unangetastet.
-- Pro Auftrag bindet Glide eine Fenster- und Prozess-ID. Fehlende Bedienungshilfen, ein neues Fenster oder ein unklarer Fokus können den Auftrag blockieren. Bekannte Konsolen werden anhand von Namen und Rollen gefiltert. Das erkennt nicht jede eingebettete Konsole.
-- Nur Testdaten verwenden. Aufträge, Werkzeugergebnisse und gelesene Fensterinhalte gehen an die DeepSeek-API und verursachen API-Kosten. Freigegebene Fensterbilder können auch vertrauliche Inhalte enthalten. Geöffnete Programme können auf weitere Daten zugreifen. Die App-Auswahl allein ist keine Betriebssystem-Sandbox. Für den Hackathon die gesamte App und die Zielprogramme in einem getrennten Konto oder einer VM starten.
-- Eine Desktop-Sitzung verwendet native Bedienungshilfen und aktuelle Elementreferenzen. Standardmäßig fragt Glide vor jedem Klick, jeder Eingabe und Fensterbild nach. Der optionale Cursor hängt vom Betriebssystem ab. Nach Aktionen wird das Fenster erneut gelesen. Das Modell bewertet, ob das Ziel erreicht ist. Ergebnisse können fehlerhaft sein.
+- Glide bietet dem Modell weder Dateizugriff noch Shell-Befehle an. Dateiaufgaben erfolgen über sichtbare Programme. Ein Papierkorb-Kürzel verlangt eine lesbare Auswahl und einen vollständigen Fensterzustand. Bereits ausgelöste Aktionen können wirksam bleiben.
+- Jeder Wechsel bindet eine neue Fenster- und Prozess-ID. Fehlende Bedienungshilfen und unklarer Fokus können einen Auftrag blockieren. Bekannte Konsolen und Passwortmanager werden gefiltert. Das erkennt nicht jede eingebettete Konsole oder vertrauliche Ansicht.
+- Aufträge, sichtbare App-Namen, kurze Fenstertitel zur Unterscheidung, Werkzeugergebnisse und gelesene Fensterinhalte gehen an DeepSeek. Es gibt keine Rückfrage vor Änderungen. Fehlbedienungen und manipulative Dokumentinhalte bleiben Risiken. Für den Hackathon die gesamte App und die Zielprogramme in einem getrennten Konto oder einer VM mit Testdaten starten.
+- Die Desktop-Sitzung verwendet native Bedienungshilfen und aktuelle Elementreferenzen. Vor Eingaben werden Fensteridentität, Fokus und Ziel kontrolliert. Anschließend liest Glide den Zustand erneut. Das Modell bewertet, ob das Ziel erreicht ist. Ergebnisse können fehlerhaft sein.
 - macOS benötigt Bedienungshilfen und für Fensterbilder Bildschirmaufnahme. Unter Windows müssen Ziel und Agent kompatible Berechtigungen haben. Unter Linux werden AT-SPI und ein aktiver Desktop benötigt. Unter Wayland sind unter anderem Fensterbilder und Overlay eingeschränkt. Siehe [Plattformhinweise von agent-desktop](https://github.com/vercel-labs/agent-desktop/tree/v1.4.1/apps/docs/content/docs/platforms).
-- Das MVP arbeitet in Modellrunden mit Sprachstream und optionalen Fensterbildern. Es gibt keinen durchgehenden Videostream ins Modell, keine beliebigen Pixelklicks und keinen separaten Playwright-Browser. Die Modellschleife endet nach höchstens 18 Runden, 36 angeforderten Werkzeugen oder fünf Minuten. Es gibt keinen Hintergrunddienst nach dem Beenden.
+- Das MVP arbeitet in Modellrunden mit Sprachstream und optionalen Fensterbildern. Es gibt keinen durchgehenden Videostream ins Modell, keine beliebigen Pixelklicks und keinen separaten Playwright-Browser. Die Modellschleife endet nach höchstens 36 Desktop-Runden, 64 angeforderten Werkzeugen oder fünf Minuten. Es gibt keinen Hintergrunddienst nach dem Beenden.
 
 ## Entwicklung und Messungen
 

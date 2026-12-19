@@ -93,7 +93,7 @@ export async function collect(options: Options, { key, resources, gatewayKey, na
     options,
     model: live ? options.model ?? 'deepseek-flash' : 'scripted',
     target: native ? (process.platform === 'linux' ? 'GTK' : 'AppKit') : 'synthetic-ui',
-    protocol: 'form-v1',
+    protocol: 'form-natural-v2',
     summary,
     desktop,
     resources: system,
