@@ -77,6 +77,7 @@ const emergency = new EmergencyKey(globalShortcut, haltAll, (key) => {
     win.webContents.send('stop-key', key)
 })
 let running: AbortController | undefined
+let audioActive = false
 let speech: Worker | undefined
 let transcribing = false
 let toggle = false
@@ -107,6 +108,20 @@ async function start(input: unknown): Promise<Result> {
   let model: Progress['engine']
   let cost = new Meter().total()
   try {
+    // Let the window manager return keyboard focus before the first desktop
+    // observation. A spoken follow-up must never displace another active app.
+    if (parsed.success && win.isFocused()) {
+      if (process.platform === 'linux' && !audioActive && !stream) {
+        // X11 ignores blur(). Remap without activation, but never hide a
+        // recording window: hiding is also the user's microphone kill switch.
+        win.hide()
+        win.showInactive()
+      } else {
+        win.blur()
+        // Electron orders a blurred macOS panel behind other windows.
+        if (process.platform === 'darwin') win.showInactive()
+      }
+    }
     result = await engine.run(input, controller.signal, {
       key: () => getKey(),
       progress(event) {
@@ -222,7 +237,10 @@ function setupIpc() {
     }
   })
   ipcMain.handle('live-open', (_, language) => listen(languageOf(language)))
-  ipcMain.on('audio-active', (_, active) => emergency.set('audio', active === true))
+  ipcMain.on('audio-active', (_, active) => {
+    audioActive = active === true
+    emergency.set('audio', audioActive)
+  })
   ipcMain.on('audio', (_, samples) => stream?.push(samples))
   ipcMain.on('live-close', mute)
   ipcMain.on('clear', () => {
@@ -277,6 +295,8 @@ async function createWindow() {
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   const width = Math.min(432, area.width)
   win = new BrowserWindow({
+    // Accept typing without activating Electron or leaving the current Space.
+    ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
     width,
     height: 156,
     x: Math.round(area.x + (area.width - width) / 2),

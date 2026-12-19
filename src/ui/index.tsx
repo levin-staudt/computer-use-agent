@@ -113,9 +113,6 @@ function App() {
   )
   const live = useLive(
     {
-      interrupt: () => {
-        if (busy.current) interrupt()
-      },
       phrase: spoken,
       error: warn,
     },

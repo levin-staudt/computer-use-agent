@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Language } from '../i18n'
+import { LiveInput } from './live-input'
 
-type Handlers = { interrupt: () => void; phrase: (text: string) => void; error: (message: string) => void }
+type Handlers = { phrase: (text: string) => void; error: (message: string) => void }
 export function useLive(handlers: Handlers, language: Language = 'de') {
   const current = useRef(handlers)
   current.current = handlers
@@ -32,6 +33,7 @@ export function useLive(handlers: Handlers, language: Language = 'de') {
     session.current = controller
     const { signal } = controller
     set('opening')
+    const input = new LiveInput()
     let context: AudioContext | undefined, mic: MediaStream | undefined, worklet: AudioWorkletNode | undefined
     const unsubscribe = window.glide.onLive((event) => {
       if (signal.aborted) return
@@ -40,13 +42,8 @@ export function useLive(handlers: Handlers, language: Language = 'de') {
         current.current.error(event.text)
         return
       }
-      if (event.kind === 'partial') {
-        display(event.text)
-        if (event.text.trim()) current.current.interrupt()
-      } else {
-        display('')
-        current.current.phrase(event.text)
-      }
+      display(event.kind === 'partial' ? event.text : '')
+      if (input.accept(event.kind, event.text)) current.current.phrase(event.text)
     })
     signal.addEventListener(
       'abort',
@@ -62,7 +59,7 @@ export function useLive(handlers: Handlers, language: Language = 'de') {
     let problem = 'Mikrofon nicht verfügbar. Bitte prüfe die Systemfreigabe.'
     try {
       mic = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false },
       })
       if (signal.aborted) {
         mic.getTracks().forEach((t) => t.stop())
@@ -79,7 +76,9 @@ export function useLive(handlers: Handlers, language: Language = 'de') {
       signal.throwIfAborted()
       worklet = new AudioWorkletNode(context, 'glide-microphone')
       worklet.port.onmessage = (e) => {
-        if (!signal.aborted) window.glide.audio(e.data)
+        if (signal.aborted) return
+        input.audio(e.data)
+        window.glide.audio(e.data)
       }
       context.createMediaStreamSource(mic).connect(worklet).connect(context.destination)
       set('ready')

@@ -56,10 +56,13 @@ const wait = async (check, label) => {
 }
 let hold = false
 let waiting = false
+let initialFocus
+let plans = 0
 // Keep HTTP stubs in the isolated process. No test hooks in production.
 const cp = require('node:child_process')
 const fork = cp.fork
 cp.fork = (file, args, options) => {
+  plans++
   assert.equal(file, join(__dirname, '../dist/brain.cjs'))
   const child = fork(file, args, {
     ...options,
@@ -68,6 +71,7 @@ cp.fork = (file, args, options) => {
   })
   child.on('message', (data) => {
     if (data.waiting) waiting = true
+    if ('initialFocus' in data) initialFocus = data.initialFocus
   })
   return child
 }
@@ -171,10 +175,22 @@ async function test(win) {
     .split('\n')
     .at(-1)
   const home = win.getBounds()
-  const submit = async () => {
+  const submit = async (enter = false) => {
+    xdo('windowactivate', '--sync', windowId)
+    await wait(() => !win.isFocused(), 'previous application active')
+    win.focus()
+    await wait(() => win.isFocused() && run('document.hasFocus()'), 'typing focus')
+    initialFocus = undefined
     await input('textarea', 'Please confirm the test')
-    await click('.send')
+    if (enter) {
+      await run('document.querySelector("textarea").focus()')
+      wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
+      wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
+    } else await click('.send')
     await wait(() => globalShortcut.isRegistered('Escape'), 'global Escape')
+    await wait(() => initialFocus !== undefined, 'initial window list')
+    assert.equal(initialFocus, true, 'the previous app should be focused before the first model response')
+    assert.ok(win.isVisible() && !win.isFocused())
     await wait(() => xdo('getactivewindow') === windowId, 'GTK focus')
   }
   const stopped = async () => {
@@ -188,7 +204,7 @@ async function test(win) {
   // With the GTK window focused, even a stalled model can be interrupted.
   hold = true
   xdo('mousemove', home.x + 50, home.y + 20)
-  await submit()
+  await submit(true)
   await wait(() => {
     const b = win.getBounds()
     return b.x !== home.x || b.y !== home.y
@@ -250,6 +266,46 @@ async function test(win) {
   assert.ok(await run('!document.querySelector(".activity") && !!document.querySelector("textarea")'))
   console.log('History, cost totals, interrupted tasks and deletion passed.')
   console.log('Model selector, Escape, mouse takeover and foreground click without approval passed.')
+
+  // Exercise the real live hook, IPC and cancellation with synthetic audio.
+  electron.ipcMain.removeHandler('live-open')
+  electron.ipcMain.handle('live-open', () => true)
+  await run(`(()=>{
+    window.AudioContext=class{
+      audioWorklet={addModule:async()=>{}}
+      createMediaStreamSource(){return {connect:node=>node}}
+      close(){window.audioClosed=true}
+    }
+    window.AudioWorkletNode=class{
+      port={close(){window.portClosed=true}}
+      connect(){window.feed=level=>this.port.onmessage({data:new Float32Array(1600).fill(level)})}
+    }
+  })()`)
+  await click('.optionsToggle')
+  await click('.options input')
+  await click('.live')
+  await wait(() => run('!!window.feed'), 'live ready')
+  const before = plans
+  hold = true
+  waiting = false
+  xdo('windowactivate', '--sync', windowId)
+  await run('for(let i=0;i<5;i++)window.feed(.03)')
+  wc.send('live', { kind: 'final', text: 'Please confirm the test' })
+  await wait(() => waiting, 'live task in progress')
+  await run('window.feed(.5); for(let i=0;i<10;i++)window.feed(.001)')
+  wc.send('live', { kind: 'partial', text: 'Oh' })
+  await wait(() => run('document.querySelector(".listening")?.innerText.includes("Oh")'), 'live draft')
+  wc.send('live', { kind: 'final', text: 'Oh.' })
+  await delay(350)
+  assert.equal(plans, before + 1)
+  assert.equal(await run('window.openTracks'), 1)
+  assert.equal(await run('document.querySelector(".status strong")?.textContent==="Stopped"'), false)
+  wc.send('live', { kind: 'partial', text: 'Stop!' })
+  await wait(() => run('document.querySelector(".status strong")?.textContent==="Stopped"'), 'voice stop')
+  await wait(() => run('window.openTracks===0 && window.audioClosed && window.portClosed'), 'live cleanup')
+  await wait(() => !globalShortcut.isRegistered('Escape'), 'live Escape released')
+  assert.equal(plans, before + 1)
+  console.log('Live noise rejection, immediate spoken stop and microphone cleanup passed.')
 }
 app.once('browser-window-created', (_, win) => {
   win.webContents.once('did-finish-load', async () => {

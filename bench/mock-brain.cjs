@@ -28,6 +28,7 @@ globalThis.fetch = async (url, init) => {
   if (data.includes('Visible windows')) {
     const row = data.split('\n').find((line) => line.startsWith('["w') && line.includes(name))
     assert.ok(row)
+    process.send({ initialFocus: JSON.parse(row)[3] })
     const message = {
       tool_calls: [
         {
