@@ -44,3 +44,17 @@ Balken zeigen den Median bis zum Abschluss ab null. Kürzer ist schneller. Alle 
 | `ff4821bc` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
 | `8d0acb72` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
 | `0468cc72` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
+
+## offline · form-natural-v2 · 100 × 14 Szenarien
+
+linux 7.0.0-44-generic · x64 · AMD EPYC · 4 CPU · 7.75 GiB · Node 24.22.1 · Szenarien `a42b7566`
+
+Balken zeigen den Median bis zum Abschluss ab null. Kürzer ist schneller. Alle Zeiten in ms, jeweils Median außer P95.
+
+| Commit | UTC | Erste Aktion | Abschluss | Verlauf | P95 | Stopp |
+| --- | --- | ---: | ---: | :--- | ---: | ---: |
+| `d7625156` | 2026-12-19 12:07:04 | 0.457 | 1.927 | `████████████████` | 353.206 | 0.020 |
+
+| Commit | Prüfungen | Gelöste Aufgaben | Erster Versuch | Wiederherstellung | Modellaufrufe je Aufgabe |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `d7625156` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
