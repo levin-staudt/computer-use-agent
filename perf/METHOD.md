@@ -36,3 +36,18 @@ Beide Dateien zusammen einchecken. Die Rohberichte bleiben außerhalb von Git. D
 - Eine Reihe setzt dieselbe Suite, dasselbe Protokoll, identische Iterationszahlen, Umgebung und Szenarien voraus. Bei Electron müssen Version und Messdauer übereinstimmen. Weil die Hardwareangaben eine VM nicht eindeutig identifizieren, dieselbe persönliche VM wiederverwenden. Bei geänderten Aufgaben oder Zählregeln die Protokollversion erhöhen.
 - Nur vollständige, erfolgreiche Skriptläufe gelangen in die Übersicht. Für Fehlschläge den Rohbericht prüfen. Der Test blockiert bei falschen Abschlüssen, Sicherheitsverstößen und Aktionen nach Stopp. Live-, Sprach- und native Tests haben andere Bedingungen und bleiben getrennt.
 - Die Modellantworten und Freigaben sind simuliert. Der P95 wird unter anderem durch den eingebauten Ladeverzug geprägt. Ein einzelner Startwert und kleine Änderungen der Laufzeit belegen keinen Geschwindigkeitsgewinn. Bei Abweichungen die Messung wiederholen und die einzelnen Szenarien gemäß [Messmethodik](../bench/README.md) prüfen.
+
+## App-Start am 19.12.2026
+
+[Einzelmessungen](launch-2026-12-19.json) zum Auftrag „Öffne bitte den Taschenrechner.“ Verglichen wurden `26de308` und der App-Code von `ae6a1b9` auf derselben Boat-VM. Der neue Pfad übernimmt ein eindeutig identifiziertes, fokussiertes Fenster aus der Startantwort und liest es erneut aus. Die Zahl der Modellaufrufe sank bei diesem Auftrag von drei auf zwei.
+
+| Versuch | Ausgangsstand | Änderung |
+| --- | ---: | ---: |
+| DeepSeek V4 Pro Low, simuliertes Fenster, Median | 4.099 ms | 2.644 ms |
+| Ein- und Ausgabetokens, Median | 5.615 | 3.661 |
+| GNOME Calculator, simulierter Planer, Median | 808 ms | 733 ms |
+| GNOME Calculator, simulierter Planer, P95 | 869 ms | 799 ms |
+
+- **Live-Modell.** Je drei erfolgreiche Läufe in der Reihenfolge A B B A A B. In den Daten steht `next: true` für B. Die virtuelle Fensterliste enthielt anfangs nur einen Editor. Der Treiber simulierte den Start und lieferte eine vereinfachte Ansicht des Rechners. Erfolg erforderte das richtige Startziel, eine neue Beobachtung und den Abschluss des Agenten. Gemessen wurde von der ersten Fensterabfrage bis zur Antwort. Die Stichprobe ist klein und umfasst Netzwerklatenz.
+- **Echte Desktop-App.** Je 20 erfolgreiche Versuche mit jeweils geschlossenem Rechner. Der lokale Planer las die Werkzeugantworten und wählte das Fenster nur dann separat aus, wenn noch keine Bedienelemente vorlagen. Ein unabhängiger X11-Abgleich prüfte, dass genau ein Rechner sichtbar und aktiv war. Die Zeit umfasst auch die Einrichtung der Sitzung. `bytes` misst die Summe der JSON-Anfragegrößen. Die Messblöcke liefen nacheinander, daher ist VM-Last ein möglicher Einfluss.
+- Diese Stichproben wurden mit temporären Testtreibern erhoben. Sie stehen getrennt vom automatisierten Verlauf. Aus den beiden Versuchen lässt sich keine durchgängige Zeit für die Kombination aus Live-Modell und echtem Desktop ableiten.

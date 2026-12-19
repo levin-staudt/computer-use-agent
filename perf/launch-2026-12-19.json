@@ -1,0 +1,326 @@
+{
+  "date": "2026-12-19",
+  "platform": "Boat Ubuntu 24.04 x64, Node 24.22.1, X11",
+  "base": "26de3083b8b52a33f84d457cf0b12bc9fc3f8ae6",
+  "candidate": "ae6a1b97c8fdd649335b6de9ab8d2e58cc4b10ee",
+  "task": "Öffne bitte den Taschenrechner.",
+  "liveModel": "deepseek-v4-pro",
+  "reasoning": "low",
+  "syntheticDesktop": [
+    {
+      "next": false,
+      "success": true,
+      "calls": 3,
+      "ms": 5033,
+      "tokens": 5632,
+      "actions": [
+        "desktop_windows",
+        "desktop_open",
+        "desktop_switch"
+      ]
+    },
+    {
+      "next": true,
+      "success": true,
+      "calls": 2,
+      "ms": 2644,
+      "tokens": 3661,
+      "actions": [
+        "desktop_windows",
+        "desktop_open"
+      ]
+    },
+    {
+      "next": true,
+      "success": true,
+      "calls": 2,
+      "ms": 2738,
+      "tokens": 3667,
+      "actions": [
+        "desktop_windows",
+        "desktop_open"
+      ]
+    },
+    {
+      "next": false,
+      "success": true,
+      "calls": 3,
+      "ms": 4099,
+      "tokens": 5615,
+      "actions": [
+        "desktop_windows",
+        "desktop_open",
+        "desktop_switch"
+      ]
+    },
+    {
+      "next": false,
+      "success": true,
+      "calls": 3,
+      "ms": 3800,
+      "tokens": 5598,
+      "actions": [
+        "desktop_windows",
+        "desktop_open",
+        "desktop_switch"
+      ]
+    },
+    {
+      "next": true,
+      "success": true,
+      "calls": 2,
+      "ms": 2592,
+      "tokens": 3660,
+      "actions": [
+        "desktop_windows",
+        "desktop_open"
+      ]
+    }
+  ],
+  "gtkWithScriptedPlanner": {
+    "base": [
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 805.712529,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23207,
+        "ms": 758.708875,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 731.7154930000002,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 717.0430060000003,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 757.6202750000002,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23207,
+        "ms": 794.2620160000006,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 809.6490839999988,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 869.3292509999992,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 839.0111369999995,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 799.8958380000004,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 828.452636,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23207,
+        "ms": 798.6149110000006,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 822.6642510000001,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 809.3262450000002,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23207,
+        "ms": 859.5626840000004,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 870.3277170000001,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 811.6874709999975,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 817.2973669999992,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 766.7997460000006,
+        "ok": true
+      },
+      {
+        "calls": 3,
+        "bytes": 23243,
+        "ms": 761.0849520000011,
+        "ok": true
+      }
+    ],
+    "candidate": [
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 798.860259,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 755.8330430000001,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 721.15056,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 712.9998349999996,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16530,
+        "ms": 719.0628820000002,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 778.7167479999998,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 742.912358999999,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 686.106733999999,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16530,
+        "ms": 728.2333529999996,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 758.2724879999987,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 758.1889469999987,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16530,
+        "ms": 736.9690749999991,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16530,
+        "ms": 754.9374369999987,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 749.4112320000022,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 826.7232519999998,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 699.7460599999977,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16530,
+        "ms": 698.0090390000005,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 701.3001629999999,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16530,
+        "ms": 681.9642330000024,
+        "ok": true
+      },
+      {
+        "calls": 2,
+        "bytes": 16566,
+        "ms": 719.0006700000013,
+        "ok": true
+      }
+    ]
+  }
+}
