@@ -17,7 +17,7 @@ const frame = (id: string, app_name: string) => ({
   accessible: true,
   bounds,
 })
-async function setup() {
+async function setup(onWindow?: Parameters<typeof beginComputer>[3]) {
   const wins = [
     frame('a', 'Editor'),
     frame('b', 'Editor'),
@@ -27,24 +27,30 @@ async function setup() {
     frame('f', '1Password'),
   ]
   const calls: string[][] = []
-  const computer = await beginComputer(signal, async (argv: string[]) => {
-    calls.push(argv)
-    const id = argv[argv.indexOf('--window-id') + 1]
-    if (argv[0] === 'session') return { session_id: 'desktop1' }
-    if (argv[0] === 'list-windows') return wins
-    if (argv[0] === 'focus-window') wins.forEach((w) => (w.is_focused = w.id === id))
-    if (argv[0] === 'snapshot')
-      return {
-        app: wins.find((w) => w.id === id)!.app_name,
-        window: { id },
-        snapshot_id: 'snap' + id,
-        complete: true,
-        tree: { role: 'button', name: 'Run', bounds, ref_id: '@snap' + id + ':e1' },
-      }
-    if (argv[0] === 'get') return { live: true, property: 'bounds', value: bounds, ref: argv[1] }
-    if (argv[0] === 'is') return { applicable: true, property: 'visible', result: true, ref: argv[1] }
-    return {}
-  })
+  const computer = await beginComputer(
+    signal,
+    async (argv: string[]) => {
+      calls.push(argv)
+      const id = argv[argv.indexOf('--window-id') + 1]
+      if (argv[0] === 'session') return { session_id: 'desktop1' }
+      if (argv[0] === 'list-windows') return wins
+      if (argv[0] === 'screenshot') return { format: 'png', data: 'iVBORw0KGgo=' }
+      if (argv[0] === 'focus-window') wins.forEach((w) => (w.is_focused = w.id === id))
+      if (argv[0] === 'snapshot')
+        return {
+          app: wins.find((w) => w.id === id)!.app_name,
+          window: { id },
+          snapshot_id: 'snap' + id,
+          complete: true,
+          tree: { role: 'button', name: 'Run', bounds, ref_id: '@snap' + id + ':e1' },
+        }
+      if (argv[0] === 'get') return { live: true, property: 'bounds', value: bounds, ref: argv[1] }
+      if (argv[0] === 'is') return { applicable: true, property: 'visible', result: true, ref: argv[1] }
+      return {}
+    },
+    undefined,
+    onWindow,
+  )
   const tool = (name: string) => computer.tools.find((t) => t.name === 'desktop_' + name)!
   const run = (name: string, args: Args = {}) => tool(name).run(args, signal)
   const list = (await run('windows')).text
@@ -71,6 +77,29 @@ test('computer-wide tasks isolate same-app windows and invalidate refs across ap
   assert.equal(calls.filter((c) => c[0] === 'click').length, 1)
   await computer.close()
   await assert.rejects(run('windows'))
+})
+
+test('passive previews stay bound to the focused window and expire even when switching fails', async () => {
+  const views: { capture: (s: AbortSignal) => Promise<string>; lifetime: AbortSignal }[] = []
+  const { computer, run, calls, wins } = await setup((_, capture, lifetime) =>
+    views.push({ capture, lifetime }),
+  )
+  await run('switch', { window: 'w1' })
+  const first = views[0]
+  assert.match(await first.capture(signal), /^data:image\/png;base64,/)
+  assert.deepEqual(calls.at(-1)?.slice(0, 3), ['screenshot', '--window-id', 'a'])
+  wins[0].is_focused = false
+  await assert.rejects(first.capture(signal), /Vordergrund/)
+  assert.equal(calls.filter((c) => c[0] === 'focus-window').length, 1)
+  await run('switch', { window: 'w2' })
+  assert.equal(first.lifetime.aborted, true)
+  await assert.rejects(first.capture(signal))
+  wins[2].pid++
+  await assert.rejects(run('switch', { window: 'w3' }))
+  assert.equal(views[1].lifetime.aborted, true)
+  await assert.rejects(views[1].capture(signal))
+  assert.equal(calls.filter((c) => c[0] === 'screenshot').length, 1)
+  await computer.close()
 })
 
 test('computer tools reject replaced windows, commands, secrets and removed capabilities', async () => {

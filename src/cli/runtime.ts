@@ -25,7 +25,7 @@ interface Host {
   beforeInput?(bounds: InputBounds): (() => void) | void
   ready?(): void
   observe?(
-    tool: Tool,
+    capture: (stop: AbortSignal) => Promise<string>,
     signal: AbortSignal,
     warn: (s: string) => void,
   ): { take(): string | undefined; close(): void }
@@ -64,12 +64,11 @@ export class Glide {
           signal,
           undefined,
           host.beforeInput,
-          (name) => {
+          (name, preview, lifetime) => {
             emit({ kind: 'action', text: 'Fenster lesen · ' + name })
             frames?.close()
-            const capture = tools.find((t) => t.name === 'desktop_screenshot')
-            if (vision && capture)
-              frames = host.observe?.(capture, signal, (text) => emit({ kind: 'warning', text }))
+            if (vision && tools.some((t) => t.name === 'desktop_screenshot'))
+              frames = host.observe?.(preview, lifetime, (text) => emit({ kind: 'warning', text }))
           },
           taskPolicy(task, this.downloads),
         )

@@ -353,14 +353,24 @@ function createDesktopTools(
   let pinned: WindowInfo | undefined = selected
   let last: (ReturnType<typeof summarize> & { includeText: boolean }) | undefined
   let visual: { frame: string; window: WindowInfo; observation: typeof last } | undefined
-  async function capture(w: WindowInfo, signal: AbortSignal) {
+  async function windowPng(w: WindowInfo, signal: AbortSignal) {
     const shot = z
       .object({ format: z.string(), data: z.string() })
       .parse(await run(['screenshot', '--window-id', w.id], signal))
     if (shot.format !== 'png' || !shot.data.startsWith('iVBORw0KGgo') || shot.data.length > 32 * 1024 * 1024)
       throw Error('Kein PNG-Fensterbild verfügbar.')
-    const frame = createHash('sha256').update(w.id).update(shot.data).digest('hex').slice(0, 20)
-    return { frame, data: shot.data }
+    signal.throwIfAborted()
+    return shot.data
+  }
+  async function capture(w: WindowInfo, signal: AbortSignal) {
+    const data = await windowPng(w, signal)
+    const frame = createHash('sha256').update(w.id).update(data).digest('hex').slice(0, 20)
+    return { frame, data }
+  }
+  // Passive previews can't replace or authorize an explicit visual gesture.
+  async function preview(stop: AbortSignal) {
+    const w = await foreground(stop)
+    return 'data:image/png;base64,' + (await windowPng(w, stop))
   }
   async function current(signal: AbortSignal, waitForPopup = false) {
     signal.throwIfAborted()
@@ -911,7 +921,7 @@ function createDesktopTools(
       }
     },
   })
-  return { tools, observe }
+  return { tools, observe, preview }
 }
 
 // Keep all window references private to this task. Only the local adapter
@@ -1006,11 +1016,17 @@ export async function beginComputer(
   signal: AbortSignal,
   run: Invoke = invoke,
   beforeInput?: BeforeInput,
-  onWindow?: (name: string) => void,
+  onWindow?: (name: string, preview: (stop: AbortSignal) => Promise<string>, lifetime: AbortSignal) => void,
   policy?: ReturnType<typeof taskPolicy>,
 ) {
   const { execute, close } = await startSession(signal, run)
   let active: Tool[] | undefined
+  let selection: AbortController | undefined
+  function deselect() {
+    active = undefined
+    selection?.abort()
+    selection = undefined
+  }
   const launched = new Set<string>()
   let serial = 0
   let catalog = new Map<string, WindowInfo>()
@@ -1050,7 +1066,7 @@ export async function beginComputer(
     return found
   }
   async function select(w: WindowInfo, stop: AbortSignal) {
-    active = undefined
+    deselect()
     if (!w.is_focused) await execute(['focus-window', '--window-id', w.id, '--headed'], stop)
     stop.throwIfAborted()
     const adapter = createDesktopTools(w.app_name, execute, undefined, beforeInput, w, policy)
@@ -1059,7 +1075,11 @@ export async function beginComputer(
     const result = await adapter.observe(true, stop, w.is_focused ? w : undefined)
     stop.throwIfAborted()
     active = adapter.tools
-    onWindow?.(w.app_name)
+    if (onWindow) {
+      selection = new AbortController()
+      const lifetime = AbortSignal.any([signal, selection.signal])
+      onWindow(w.app_name, (stop) => adapter.preview(AbortSignal.any([stop, lifetime])), lifetime)
+    }
     return { ...result, selectedApp: w.app_name }
   }
   const route: Tool[] = [
@@ -1082,7 +1102,7 @@ export async function beginComputer(
         const { window } = z.strictObject({ window: z.string() }).parse(args)
         const candidate = catalog.get(window)
         if (!candidate) throw new Error('Unbekanntes Fenster. desktop_windows erneut aufrufen.')
-        active = undefined
+        deselect()
         const matches = (await visibleWindows(stop)).filter((w) => w.id === candidate.id)
         if (matches.length > 1) throw new Error(errors.AMBIGUOUS_TARGET)
         const live = matches.find((w) => sameWindow(candidate, w))
@@ -1101,7 +1121,7 @@ export async function beginComputer(
         if (launched.has(app))
           throw new Error('Die App wurde bereits einmal gestartet. Bitte prüfe die offenen Fenster.')
         launched.add(app)
-        active = undefined
+        deselect()
         const reply = await execute(
           ['launch', '--app', launchers[app], '--activate', '--timeout', '9000', '--headed'],
           stop,
@@ -1151,5 +1171,11 @@ export async function beginComputer(
       ...(item.name === 'desktop_screenshot' ? { approval: () => 'Fensterbild' } : {}),
     }),
   )
-  return { tools: [...route, ...forwarded], close }
+  return {
+    tools: [...route, ...forwarded],
+    close() {
+      deselect()
+      return close()
+    },
+  }
 }

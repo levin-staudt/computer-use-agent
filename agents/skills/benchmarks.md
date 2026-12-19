@@ -51,3 +51,7 @@ sh scripts/boat-desktop.sh npm run bench:native -- --computer --iterations 1
 - Treat a failed scenario, unsafe action or false completion as blocking. Exit zero from compare means the gates passed. Check timing, accuracy, cost and RAM deltas separately. Repeat noisy results before claiming an improvement.
 - Keep the mock planner restricted to public observations. Extend the hidden oracle and inject one fault at a time. Include a negative control that fools a naive evaluator. Bump the protocol in `bench/benchmark.ts` when task semantics or counting rules change.
 - A scripted run measures the implementation. A live run measures a provider on a simulated UI. A native run measures real foreground delivery. Never combine these populations.
+
+## Automatic window previews
+
+Run `sh scripts/boat-desktop.sh npm run test:frames` in Boat. Electron decodes synthetic window PNGs, runs the production observer and reports the names and total JPEG bytes of forwarded previews. No screen, network or credentials are used. Compare the same sequence and Electron version. JPEG payload size alone does not measure model charges, CPU or end-to-end latency.

@@ -30,6 +30,7 @@
     "bench:speech": "npm run build && node launch.mjs --bench-live --speech",
     "bench:native": "tsx bench/cli.ts native",
     "test:gestures": "npm run build:cli && tsx bench/gestures.ts",
+    "test:frames": "electron bench/frames.cjs",
     "test:interaction": "npm run build && node bench/interaction.cjs"
   },
   "dependencies": {

@@ -1,35 +1,51 @@
 import { nativeImage } from 'electron'
-import { createHash } from 'node:crypto'
-import type { Tool } from '../core/types'
+import { LuminanceGate, luminance } from './luminance'
 
-// Capture only the explicitly shared app while a task is active. Single slot:
-// old frames are discarded even if the network is slower than the capture loop.
-export function observeWindow(tool: Tool, signal: AbortSignal, warn: (text: string) => void) {
+// Window-scoped, one queued JPEG. Never send a thumbnail to the model.
+export function observeWindow(
+  capture: (stop: AbortSignal) => Promise<string>,
+  signal: AbortSignal,
+  warn: (text: string) => void,
+) {
   const end = new AbortController()
   const stop = AbortSignal.any([signal, end.signal])
-  let digest = '',
-    latest: string | undefined,
-    timer: NodeJS.Timeout | undefined
+  const gate = new LuminanceGate()
+  let latest: string | undefined
+  let timer: NodeJS.Timeout | undefined
   let sent = 0
+
+  function clear() {
+    clearTimeout(timer)
+    latest = undefined
+  }
+  stop.addEventListener('abort', clear, { once: true })
   async function sample() {
+    if (stop.aborted || sent >= 12) return
     try {
-      const { image } = await tool.run({}, stop)
-      if (stop.aborted || !image) return
+      const image = await capture(stop)
+      if (stop.aborted || sent >= 12) return
       const bitmap = nativeImage.createFromDataURL(image)
       if (bitmap.isEmpty()) throw Error()
       const { width, height } = bitmap.getSize()
-      const scale = Math.min(1, 1152 / width, 900 / height)
-      const jpeg = bitmap
-        .resize({ width: Math.max(1, Math.round(width * scale)), quality: 'good' })
-        .toJPEG(75)
-      const next = createHash('sha256').update(jpeg).digest('hex')
-      if (next !== digest) {
-        latest = 'data:image/jpeg;base64,' + jpeg.toString('base64')
-        digest = next
+      const resized = (w: number, h: number) => {
+        const scale = Math.min(1, w / width, h / height)
+        return scale === 1
+          ? bitmap
+          : bitmap.resize({
+              width: Math.max(1, Math.round(width * scale)),
+              height: Math.max(1, Math.round(height * scale)),
+              quality: 'good',
+            })
       }
-      if (sent < 12) timer = setTimeout(sample, 900)
+      const samples = luminance(resized(256, 192).toBitmap())
+      if (gate.accept({ width, height, samples })) {
+        const jpeg = resized(1152, 900).toJPEG(75)
+        latest = 'data:image/jpeg;base64,' + jpeg.toString('base64')
+      }
+      timer = setTimeout(sample, 900)
     } catch {
-      if (!stop.aborted) warn('Fensterbild nicht verfügbar. Glide nutzt die Bedienungshilfen.')
+      clear()
+      if (!stop.aborted && sent < 12) warn('Fensterbild nicht verfügbar. Glide nutzt die Bedienungshilfen.')
     }
   }
   const first = sample()
@@ -39,13 +55,11 @@ export function observeWindow(tool: Tool, signal: AbortSignal, warn: (text: stri
       if (!latest || stop.aborted || sent >= 12) return
       const frame = latest
       latest = undefined
-      sent++
+      if (++sent >= 12) end.abort()
       return frame
     },
     close() {
       end.abort()
-      clearTimeout(timer)
-      latest = undefined
     },
   }
 }
