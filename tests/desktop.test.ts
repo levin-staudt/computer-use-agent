@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { beginDesktop, desktopStatus, desktopTools } from '../src/core/desktop'
+import { listTargets, beginDesktop, desktopStatus, desktopTools } from '../src/core/desktop'
 import type { Args } from '../src/core/types'
 
 const signal = new AbortController().signal
@@ -116,4 +116,97 @@ test('desktop run isolates refs, disables tracing and closes even after cancella
   assert.deepEqual(calls[2], ['session', 'end', 'run-1'])
   assert.equal(calls.length, 3)
   await assert.rejects(snapshot.run({}, signal), /beendet/)
+})
+
+test('guide points to the live bounds of known refs without clicking or sending a screenshot', async () => {
+  const calls: string[][] = []
+  const markers: unknown[] = []
+  const bounds = { x: -350, y: 120.5, width: 48, height: 20 }
+  const tools = desktopTools(
+    'TextEdit',
+    async (argv) => {
+      calls.push(argv)
+      if (argv[0] === 'snapshot') return fixture
+      return { live: true, ref, property: 'bounds', value: bounds }
+    },
+    (marker) => {
+      markers.push(marker)
+    },
+  )
+  const point = tools.find((t) => t.name === 'desktop_point')!
+  const label = 'Hier sichern'
+  assert.equal(
+    desktopTools('TextEdit').some((t) => t.name === 'desktop_point'),
+    false,
+  )
+  await assert.rejects(point.run({ ref, label }, signal), /Verweis/)
+  await tools.find((t) => t.name === 'desktop_snapshot')!.run({}, signal)
+  await assert.rejects(point.run({ ref, label: 'test\u202edialog' }, signal))
+  await assert.rejects(point.run({ ref, label, x: 42 }, signal))
+  await assert.rejects(point.run({ ref: '@s123:e2', label }, signal), /Verweis/)
+  const result = await point.run({ ref, label }, signal)
+  assert.equal(result.observed, true)
+  assert.deepEqual(
+    calls.map((c) => c[0]),
+    ['snapshot', 'get'],
+  )
+  assert.deepEqual(calls[1], ['get', ref, '--property', 'bounds'])
+  assert.deepEqual(markers, [{ ...bounds, label }])
+})
+
+test('guide rejects stale, missing or implausible geometry', async () => {
+  const bounds = { x: 10, y: 15, width: 20, height: 30 }
+  for (const bad of [
+    { live: false },
+    { ref: '@s345:e5' },
+    { value: null },
+    { value: { ...bounds, width: 0 } },
+    { value: { ...bounds, x: Infinity } },
+  ]) {
+    const tools = desktopTools(
+      'TextEdit',
+      async (argv) =>
+        argv[0] === 'snapshot' ? fixture : { live: true, ref, property: 'bounds', value: bounds, ...bad },
+      () => assert.fail('marker should not be shown'),
+    )
+    await tools.find((t) => t.name === 'desktop_snapshot')!.run({}, signal)
+    await assert.rejects(
+      tools.find((t) => t.name === 'desktop_point')!.run({ ref, label: 'Sichern' }, signal),
+      /Bildschirmposition/,
+    )
+  }
+})
+
+test('wait ignores ref churn, reports a real change, and respects cancellation', async () => {
+  let index = 0
+  const tools = desktopTools('TextEdit', async (argv) => {
+    assert.equal(argv[0], 'snapshot')
+    const snapshot_id = 's12' + ++index
+    return {
+      ...fixture,
+      snapshot_id,
+      tree: { role: 'button', ref_id: '@' + snapshot_id + ':e3', name: index < 3 ? 'Warten' : 'Bereit' },
+    }
+  })
+  const wait = tools.find((t) => t.name === 'desktop_wait_for_change')!
+  await tools.find((t) => t.name === 'desktop_snapshot')!.run({}, signal)
+  const state = await wait.run({}, signal)
+  assert.match(state.text, /Bereit/)
+  assert.equal(index, 3)
+  await assert.rejects(wait.run({}, AbortSignal.abort()), { name: 'AbortError' })
+  assert.equal(index, 3)
+})
+
+test('picker exposes only unique foreground names and no PIDs or malformed targets', async () => {
+  const names = await listTargets(async () => ({
+    apps: [
+      { name: 'B' },
+      { name: 'A', presentation: 'foreground' },
+      { name: 'B' },
+      { name: 'hidden', presentation: 'background' },
+      { name: '--app' },
+      { name: 'self', pid: process.pid },
+    ],
+  }))
+  assert.deepEqual(names, ['A', 'B'])
 })

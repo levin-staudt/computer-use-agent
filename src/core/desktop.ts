@@ -1,10 +1,20 @@
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import type { Args, Tool } from './types'
 
 type Invoke = (argv: string[], signal: AbortSignal, input?: string) => Promise<Args>
+
+export interface Marker {
+  x: number
+  y: number
+  width: number
+  height: number
+  label: string
+}
+type Guide = (marker: Marker) => void | Promise<void>
 
 // Invoke the native executable directly. The npm launcher may spawn a second
 // process, costing a Node startup and complicating cancellation.
@@ -147,6 +157,26 @@ const click = z.strictObject({ ref })
 const setValue = z.strictObject({ ref, value })
 const snapshot = z.strictObject({ includeText: z.boolean().optional() })
 const empty = z.strictObject({})
+const point = z.strictObject({
+  ref,
+  label: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u),
+})
+const liveBounds = z.object({
+  live: z.literal(true),
+  property: z.literal('bounds'),
+  ref,
+  value: z.object({
+    x: z.number().min(-100000).max(100000),
+    y: z.number().min(-100000).max(100000),
+    width: z.number().positive().max(32768),
+    height: z.number().positive().max(32768),
+  }),
+})
 const node = z.object({
   role: z.string(),
   ref_id: z.string().optional(),
@@ -215,11 +245,23 @@ function parameters(properties: Args, required: string[] = []) {
 
 // One fresh adapter per run. Only refs returned to this agent for its most
 // recent observation can be used, even if the native CLI caches older refs.
-export function desktopTools(target: string, run: Invoke = invoke): Tool[] {
+export function desktopTools(target: string, run: Invoke = invoke, guide?: Guide): Tool[] {
   const parsed = appName.safeParse(target)
   if (!parsed.success) throw new Error('Bitte einen gültigen App-Namen eingeben.')
   const app = parsed.data
   let refs = new Map<string, string>()
+  let last: { state: string; includeText: boolean } | undefined
+  async function observe(includeText: boolean, signal: AbortSignal) {
+    refs.clear()
+    const data = await run(['snapshot', '--app', app, '--compact', ...(includeText ? [] : ['-i'])], signal)
+    signal.throwIfAborted()
+    const next = new Map<string, string>()
+    const text = summarize(data, app, next)
+    refs = next
+    // Snapshot IDs are fresh on every call, even when the controls have not changed.
+    last = { state: text.replace(/^\["@[^"]+:e\d+",/gm, '['), includeText }
+    return { text, observed: true }
+  }
   function lookup(id: string) {
     const label = refs.get(id)
     if (!label) throw new Error('Unbekannter oder veralteter Verweis. Bitte Fenster neu einlesen.')
@@ -250,7 +292,7 @@ export function desktopTools(target: string, run: Invoke = invoke): Tool[] {
       },
     }
   }
-  return [
+  const tools: Tool[] = [
     {
       name: 'desktop_snapshot',
       description:
@@ -260,15 +302,28 @@ export function desktopTools(target: string, run: Invoke = invoke): Tool[] {
       parameters: parameters({ includeText: { type: 'boolean' } }),
       async run(args, signal) {
         const { includeText } = snapshot.parse(args)
-        refs.clear()
-        const data = await run(
-          ['snapshot', '--app', app, '--compact', ...(includeText ? [] : ['-i'])],
-          signal,
-        )
-        const next = new Map<string, string>()
-        const text = summarize(data, app, next)
-        refs = next
-        return { text, observed: true }
+        return observe(includeText ?? false, signal)
+      },
+    },
+    {
+      name: 'desktop_wait_for_change',
+      description:
+        'Wait briefly for a pending UI change in ' +
+        app +
+        '. Returns a fresh snapshot with new refs. Do not loop on a timeout.',
+      parameters: parameters({}),
+      async run(args, signal) {
+        empty.parse(args)
+        const baseline = last
+        if (!baseline) return observe(true, signal)
+        const until = performance.now() + 3000
+        let current
+        do {
+          await delay(350, undefined, { signal })
+          current = await observe(baseline.includeText, signal)
+          if (last?.state !== baseline.state) return current
+        } while (performance.now() < until)
+        return { ...current, text: 'Keine Änderung erkannt.\n' + current.text }
       },
     },
     mutation(false),
@@ -299,11 +354,42 @@ export function desktopTools(target: string, run: Invoke = invoke): Tool[] {
       },
     },
   ]
+  if (guide) {
+    tools.push({
+      name: 'desktop_point',
+      description:
+        'Show a temporary pointer on a visible element in ' +
+        app +
+        ' without clicking or changing it. Use a short German instruction.',
+      parameters: parameters(
+        {
+          ref: { type: 'string', description: 'Current desktop_snapshot element ref' },
+          label: { type: 'string', minLength: 1, maxLength: 64 },
+        },
+        ['ref', 'label'],
+      ),
+      async run(args, signal) {
+        const { ref: id, label } = point.parse(args)
+        lookup(id)
+        const bounds = liveBounds.safeParse(await run(['get', id, '--property', 'bounds'], signal))
+        if (!bounds.success || bounds.data.ref !== id) {
+          throw new Error(
+            'Das Element hat keine aktuelle Bildschirmposition. Bitte beschreibe den Weg im Text.',
+          )
+        }
+        signal.throwIfAborted()
+        lookup(id)
+        await guide({ ...bounds.data.value, label })
+        return { text: 'Element markiert. Keine Eingabe ausgeführt.', observed: true }
+      },
+    })
+  }
+  return tools
 }
 
 // Give every task a separate ref namespace and show the CLI's cursor where supported.
 // The model cannot opt into tracing, swap sessions, or change the selected app.
-export async function beginDesktop(target: string, signal: AbortSignal, run: Invoke = invoke) {
+export async function beginDesktop(target: string, signal: AbortSignal, run: Invoke = invoke, guide?: Guide) {
   if (!appName.safeParse(target).success) throw new Error('Ungültiger App-Name.')
   const session = await run(['session', 'start', '--no-trace', '--cursor', '--name', 'Glide'], signal)
   const id = session.session_id
@@ -311,14 +397,43 @@ export async function beginDesktop(target: string, signal: AbortSignal, run: Inv
     throw new Error('Desktop-Sitzung ungültig.')
   let ended = false
   return {
-    tools: desktopTools(target, (argv, stop, input) => {
-      if (ended) throw new Error('Desktop-Sitzung beendet.')
-      return run([...argv, '--session', id], stop, input)
-    }),
+    tools: desktopTools(
+      target,
+      (argv, stop, input) => {
+        if (ended) throw new Error('Desktop-Sitzung beendet.')
+        return run([...argv, '--session', id], stop, input)
+      },
+      guide,
+    ),
     async close() {
       if (ended) return
       ended = true
       await run(['session', 'end', id], AbortSignal.timeout(2500))
     },
+  }
+}
+
+// These names are for the local picker only. Never include a process list in a model request.
+export async function listTargets(run: Invoke = invoke) {
+  try {
+    const data = await run(['list-apps'], AbortSignal.timeout(4000))
+    const { apps } = z
+      .object({
+        apps: z.array(
+          z.object({
+            name: z.string().optional(),
+            presentation: z.string().nullish(),
+            pid: z.number().optional(),
+          }),
+        ),
+      })
+      .parse(data)
+    const visible = apps
+      .filter((item) => item.pid !== process.pid && item.presentation !== 'background')
+      .map((item) => item.name?.trim())
+      .filter((name): name is string => !!name && appName.safeParse(name).success)
+    return [...new Set(visible)].sort((a, b) => a.localeCompare(b)).slice(0, 100)
+  } catch {
+    return []
   }
 }

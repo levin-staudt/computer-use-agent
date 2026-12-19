@@ -385,3 +385,119 @@ small {
     flex-wrap: wrap;
   }
 }
+.controls {
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.controls .scope {
+  max-width: 175px;
+}
+.modes {
+  display: flex;
+  align-items: center;
+  background: #f2f4fb;
+  padding: 3px;
+  border-radius: 20px;
+}
+.modes button {
+  padding: 6px 9px;
+  border-radius: 18px;
+  color: var(--muted);
+  gap: 5px;
+}
+.modes button[aria-pressed='true'] {
+  background: white;
+  box-shadow: 0 1px 5px #28437522;
+  color: var(--accent);
+}
+.modes svg {
+  width: 15px;
+}
+.live {
+  border-radius: 18px;
+  color: var(--accent);
+  gap: 5px;
+}
+.live[aria-pressed='true'] {
+  color: white;
+  background: #405de0;
+}
+.listening {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #3045af;
+  background: var(--mist);
+  padding: 4px 10px 4px 14px;
+  border-radius: 15px;
+  font-size: 13px;
+  margin: 6px 0 14px;
+  max-height: 105px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.listening button {
+  margin-left: auto;
+}
+.listening svg {
+  width: 18px;
+  flex-shrink: 0;
+  animation: listening 0.8s alternate infinite;
+}
+@keyframes listening {
+  to {
+    transform: scaleY(0.5);
+  }
+}
+.activity {
+  margin-bottom: 11px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.activity + textarea {
+  font-size: 17px;
+}
+.options {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.options label {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  padding: 3px;
+}
+.options input {
+  flex: 0 0 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  margin: 0;
+}
+.notice {
+  max-height: 75px;
+  overflow: auto;
+}
+main:has(.notice) .sheet {
+  max-height: calc(var(--height, 840px) - 224px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .listening svg {
+    animation: none;
+  }
+}
+.targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 85px;
+  overflow: auto;
+}
+.targets .soft {
+  font-size: 12px;
+  padding: 6px 9px;
+  overflow-wrap: anywhere;
+}

@@ -5,15 +5,55 @@ import { Worker } from 'node:worker_threads'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { Transcription } from './transcription'
+import { assessAction, eligibleAction } from '../core/decisions'
+import { Conversation, permitted } from '../core/session'
+import { clearMarker, showMarker } from './overlay'
+import { observeWindow } from './frames'
 import { runAgent } from '../core/agent'
 import { fileTools } from '../core/files'
-import { desktopStatus, beginDesktop } from '../core/desktop'
+import { desktopStatus, beginDesktop, listTargets } from '../core/desktop'
 import { forgetKey, getKey, importKey, saveKey } from './vault'
 import type { Progress, Result, Settings } from '../shared'
 
 const smoke = process.argv.includes('--smoke-test')
 const live = process.argv.includes('--live-test')
-const keyImport = process.argv.includes('--import-key')
+const gatewayImport = process.argv.includes('--import-gateway-key')
+const keyImport = gatewayImport || process.argv.includes('--import-key')
+const conversation = new Conversation()
+let stream: Transcription | undefined
+let generation = 0
+
+function mute() {
+  generation++
+  stream?.close()
+  stream = undefined
+}
+async function listen() {
+  mute()
+  const token = generation
+  try {
+    const key = await getKey(true)
+    if (!key || token !== generation) return false
+    const client = new Transcription(key, (event) => {
+      if (token !== generation || win.isDestroyed()) return
+      win.webContents.send('live', event)
+      if (event.kind === 'error') mute()
+    })
+    stream = client
+    await client.open()
+    return token === generation
+  } catch {
+    if (token === generation) mute()
+    return false
+  }
+}
+function haltAll() {
+  mute()
+  cancelSpeech()
+  stop()
+  if (win && !win.isDestroyed()) win.webContents.send('halt')
+}
 let win: BrowserWindow
 let running: AbortController | undefined
 let pending: { id: string; resolve: (value: boolean) => void } | undefined
@@ -26,9 +66,14 @@ const workspace = () => join(app.getPath('userData'), 'Arbeitsordner')
 const request = z.strictObject({
   task: z.string().trim().min(1).max(4000),
   target: z.string().trim().max(128),
+  mode: z.enum(['guide', 'drive']),
+  auto: z.boolean(),
+  vision: z.boolean(),
+  followUp: z.boolean(),
 })
 
 function stop() {
+  clearMarker()
   running?.abort()
   pending?.resolve(false)
   pending = undefined
@@ -49,21 +94,70 @@ async function start(input: unknown): Promise<Result> {
   running = controller
   const { signal } = controller
   let desktop: Awaited<ReturnType<typeof beginDesktop>> | undefined
-  const timeout = setTimeout(stop, 5 * 60_000)
+  let frames: ReturnType<typeof observeWindow> | undefined
+  let watch: NodeJS.Timeout | undefined
+  let autoPaused = false
+  const timeout = setTimeout(haltAll, 5 * 60_000)
   try {
     const parsed = request.safeParse(input)
     if (!parsed.success) throw new Error('Ungültiger Auftrag oder App-Name.')
-    const { task, target } = parsed.data
-    if (target) desktop = await beginDesktop(target, signal)
-    const tools = [...fileTools(workspace()), ...(desktop?.tools ?? [])]
+    const { task, target, mode, auto, vision, followUp } = parsed.data
+    clearMarker()
+    const turn = conversation.begin(target, task, followUp)
+    const emit = (step: import('../core/types').Step) => progress({ entry: { ...step, ms: elapsed() } })
+    const guide = mode === 'guide'
+    const gatewayKey = auto && target && !guide ? await getKey(true) : ''
+    if (gatewayKey) {
+      let last = screen.getCursorScreenPoint()
+      watch = setInterval(() => {
+        const next = screen.getCursorScreenPoint()
+        if (Math.hypot(next.x - last.x, next.y - last.y) > 6 && !autoPaused) {
+          autoPaused = true
+          emit({ kind: 'warning', text: 'Maus bewegt · weitere Klicks benötigen Freigabe' })
+        }
+        last = next
+      }, 80)
+    }
+    let initialWindow: string | undefined
+    if (target) {
+      desktop = await beginDesktop(target, signal, undefined, guide ? showMarker : undefined)
+      const capture = desktop.tools.find((t) => t.name === 'desktop_screenshot')
+      if (vision && capture) {
+        emit({ kind: 'observation', text: 'Fensterbilder für diesen Auftrag aktiviert' })
+        frames = observeWindow(capture, signal, (text) => emit({ kind: 'warning', text }))
+      }
+      emit({ kind: 'action', text: 'Fenster lesen · ' + target })
+      const snapshot = desktop.tools.find((t) => t.name === 'desktop_snapshot')
+      try {
+        initialWindow = (await snapshot?.run({ includeText: true }, signal))?.text
+      } catch (err) {
+        signal.throwIfAborted()
+        emit({ kind: 'warning', text: 'Fenster noch nicht lesbar. Zugriff und App-Namen prüfen.' })
+      }
+      await frames?.first
+    }
+    const tools = permitted([...fileTools(workspace()), ...(desktop?.tools ?? [])], mode)
     const message = await runAgent({
       key: await getKey(),
       task,
       tools,
       signal,
-      emit: (step) => progress({ entry: { ...step, ms: elapsed() } }),
-      approve: (approval) =>
-        new Promise((resolve) => {
+      emit,
+      history: turn.history,
+      guide,
+      initialWindow,
+      takeFrame: frames?.take,
+      approve: async (approval) => {
+        if (gatewayKey && !autoPaused && eligibleAction(approval)) {
+          emit({ kind: 'plan', text: 'Klick über AI Gateway prüfen' })
+          const decision = await assessAction(gatewayKey, task, approval, signal)
+          signal.throwIfAborted()
+          if (decision === 'low' && !autoPaused) {
+            emit({ kind: 'observation', text: 'Automatisch freigegeben · ' + approval })
+            return true
+          }
+        }
+        return new Promise((resolve) => {
           if (signal.aborted) {
             resolve(false)
             return
@@ -71,10 +165,13 @@ async function start(input: unknown): Promise<Result> {
           const id = randomUUID()
           pending = { id, resolve }
           progress({ approval, id })
+          if (win.isMinimized()) win.restore()
           if (!win.isVisible()) win.showInactive()
-        }),
+        })
+      },
     })
     signal.throwIfAborted()
+    turn.finish(message)
     return { status: 'done', message, ms: elapsed() }
   } catch (error) {
     if (signal.aborted)
@@ -90,6 +187,8 @@ async function start(input: unknown): Promise<Result> {
     }
   } finally {
     clearTimeout(timeout)
+    clearInterval(watch)
+    frames?.close()
     await desktop?.close().catch(() => console.warn('Sitzung konnte nicht geschlossen werden.'))
     running = undefined
     pending = undefined
@@ -151,16 +250,33 @@ function setupIpc() {
     async (): Promise<Settings> => ({
       hasKey: !!(await getKey()),
       envKey: !!process.env.DEEPSEEK_API_KEY,
+      gateway: !!(await getKey(true)),
+      gatewayEnv: !!process.env.AI_GATEWAY_API_KEY,
       platform: process.platform,
       toggle,
       halt,
     }),
   )
-  ipcMain.handle('key', async (_, value) => {
-    if (typeof value !== 'string' || running || process.env.DEEPSEEK_API_KEY) return false
+  ipcMain.handle('live-open', listen)
+  ipcMain.on('audio', (_, samples) => stream?.push(samples))
+  ipcMain.on('live-close', mute)
+  ipcMain.on('clear-marker', clearMarker)
+  ipcMain.on('clear', () => {
+    conversation.clear()
+    clearMarker()
+  })
+  ipcMain.handle('key', async (_, value, gateway = false) => {
+    if (
+      typeof value !== 'string' ||
+      typeof gateway !== 'boolean' ||
+      running ||
+      stream ||
+      (gateway ? process.env.AI_GATEWAY_API_KEY : process.env.DEEPSEEK_API_KEY)
+    )
+      return false
     try {
-      if (value) await saveKey(value)
-      else await forgetKey()
+      if (value) await saveKey(value, gateway)
+      else await forgetKey(gateway)
       return true
     } catch {
       return false
@@ -168,6 +284,7 @@ function setupIpc() {
   })
   ipcMain.handle('folder', () => shell.openPath(workspace()))
   ipcMain.handle('desktop', () => desktopStatus())
+  ipcMain.handle('targets', () => listTargets())
   ipcMain.handle('start', (_, input) => start(input))
   ipcMain.handle('speech', (_, samples) => transcribe(samples))
   ipcMain.on('cancelSpeech', cancelSpeech)
@@ -198,7 +315,7 @@ async function createWindow() {
     width,
     height: 310,
     x: Math.round(area.x + (area.width - width) / 2),
-    y: Math.round(area.y + area.height * 0.21),
+    y: Math.round(area.y + 6),
     show: false,
     frame: false,
     transparent: true,
@@ -218,12 +335,12 @@ async function createWindow() {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
   contents.on('will-navigate', (e) => e.preventDefault())
   contents.on('render-process-gone', () => {
-    stop()
+    haltAll()
     app.quit()
   })
   contents.on('did-start-loading', () => {
-    stop()
-    cancelSpeech()
+    haltAll()
+    conversation.clear()
   })
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     callback(
@@ -234,12 +351,19 @@ async function createWindow() {
         details.mediaTypes.every((t) => t === 'audio'),
     )
   })
+  win.on('hide', mute)
+  win.on('closed', () => {
+    clearMarker()
+    stop()
+    mute()
+  })
+  win.on('minimize', mute)
   setupIpc()
   if (!smoke) {
     toggle = globalShortcut.register('CommandOrControl+Shift+Space', () =>
       win.isFocused() && !pending ? win.hide() : show(),
     )
-    halt = globalShortcut.register('CommandOrControl+Shift+Escape', stop)
+    halt = globalShortcut.register('CommandOrControl+Shift+Escape', haltAll)
   }
   await win.loadFile(join(__dirname, 'index.html'))
   if (smoke) {
@@ -250,6 +374,19 @@ async function createWindow() {
       document.querySelector('[title="Zurück"]')?.click()
       await wait()
       if (!document.querySelector('textarea')) return false
+      document.querySelector('[title="Nur zeigen und erklären"]').click()
+      await wait()
+      if (document.querySelector('.modes [aria-pressed=true]')?.textContent !== 'Zeigen') return false
+      document.querySelector('[title="Aktionen ausführen"]').click()
+      await wait()
+      if (document.querySelector('.modes [aria-pressed=true]')?.textContent !== 'Tun') return false
+      if ((await window.glide.settings()).gateway && (await window.glide.settings()).hasKey) {
+        document.querySelector('.live').click()
+        await wait()
+        if (!document.querySelector('.approval')) return false
+        document.querySelector('.approval button').click()
+        await wait()
+      }
       for (const name of ['Einstellungen', 'Zugriff wählen']) {
         document.querySelector('[title="' + name + '"]').click()
         await wait()
@@ -297,8 +434,7 @@ async function testApi() {
 }
 
 app.on('before-quit', () => {
-  stop()
-  cancelSpeech()
+  haltAll()
   globalShortcut.unregisterAll()
 })
 app.on('window-all-closed', () => app.quit())
@@ -314,7 +450,7 @@ else {
     .whenReady()
     .then(async () => {
       if (keyImport) {
-        await importKey()
+        await importKey(gatewayImport)
         app.exit(0)
       } else if (live) {
         await testApi()

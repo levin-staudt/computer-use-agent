@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  AudioLines,
+  MousePointer2,
+  ScanEye,
+  EyeOff,
   ArrowUp,
   ArrowLeft,
   ChevronDown,
@@ -23,10 +27,13 @@ import {
 import '@fontsource-variable/inter/index.css'
 import '@fontsource-variable/manrope/index.css'
 import './style.css'
+import { useLive } from './live'
+import { Turns, voiceCommand } from './turns'
 import { useVoice } from './voice'
 import type { Settings, Entry, Result } from '../shared'
 
 const api = window.glide
+const turns = new Turns(api)
 document.documentElement.style.setProperty('--height', window.screen.availHeight + 'px')
 const seconds = (ms: number) => (ms / 1000).toFixed(1).replace('.', ',') + ' s'
 function Brand() {
@@ -50,9 +57,17 @@ function App() {
   const [settings, configure] = useState<Settings>()
   const [panel, open] = useState<'home' | 'config' | 'scope'>('home')
   const [key, setKey] = useState('')
+  const [gatewayInput, enterGateway] = useState('')
+  const [mode, setMode] = useState<'guide' | 'drive'>('drive')
+  const [auto, setAuto] = useState(false)
+  const [vision, setVision] = useState(false)
+  const [allowLive, allow] = useState(false)
+  const [consent, explain] = useState(false)
+  const [last, remember] = useState('')
   const [task, edit] = useState('')
   const [target, choose] = useState('')
   const [draft, setDraft] = useState('')
+  const [apps, setApps] = useState<string[]>([])
   const [desktop, setDesktop] = useState('')
   const [notice, warn] = useState('')
   const [running, setRunning] = useState(false)
@@ -67,17 +82,63 @@ function App() {
     (value) => edit((t) => [t.trim(), value].filter(Boolean).join(' ').slice(0, 4000)),
     warn,
   )
+  const live = useLive({
+    interrupt: () => {
+      if (busy.current) interrupt()
+    },
+    phrase: (text) => {
+      const command = voiceCommand(text)
+      if (command === 'stop') halt()
+      else if (command === 'clear') api.clearMarker()
+      else void submit(text)
+    },
+    error: warn,
+  })
+  function interrupt() {
+    turns.stop()
+    busy.current = false
+    setRunning(false)
+    ask(undefined)
+    finish({ status: 'stopped', message: 'Unterbrochen. Bisherige Änderungen bleiben erhalten.', ms: 0 })
+  }
+  function halt() {
+    live.close()
+    voice.cancel()
+    api.clearMarker()
+    if (busy.current) interrupt()
+  }
+  function toggleLive() {
+    if (live.active) {
+      live.close()
+      return
+    }
+    if (!settings?.gateway || !settings.hasKey) {
+      if (running) warn('Gateway-Schlüssel fehlt. Öffne nach dem Auftrag die Einstellungen.')
+      else change('config')
+      return
+    }
+    if (!allowLive) {
+      explain(true)
+      return
+    }
+    warn('')
+    void live.open()
+  }
   const mac = settings?.platform === 'darwin'
   const modifier = mac ? '⌘' : 'Strg'
   const shortcut = modifier + ' ⇧ '
   const action = entries.at(-1)
   function change(panel: 'home' | 'config' | 'scope') {
     open(panel)
+    explain(false)
+    enterGateway('')
     warn('')
     setKey('')
     if (panel === 'scope') {
       setDraft(target)
       setDesktop('')
+      setApps([])
+      void api.targets().then(setApps)
       void api.desktop().then(setDesktop)
     }
     if (panel === 'home') requestAnimationFrame(() => prompt.current?.focus())
@@ -88,6 +149,7 @@ function App() {
       if (!info.hasKey) open('config')
     })
     const unsubscribe = api.onProgress((e) => {
+      if (!busy.current) return
       if ('entry' in e) log((list) => [...list, e.entry])
       else ask(e)
     })
@@ -112,8 +174,14 @@ function App() {
   }, [task, panel, running])
   useEffect(() => {
     function escape(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && panel === 'home' && !dictating) {
+        e.preventDefault()
+        toggleLive()
+        return
+      }
       if (e.key !== 'Escape') return
-      if (running) api.stop()
+      if (running || live.active) halt()
+      else if (consent) explain(false)
       else if (voice.mode !== 'idle') voice.cancel()
       else if (panel !== 'home') change('home')
       else api.hide()
@@ -122,27 +190,48 @@ function App() {
     return () => window.removeEventListener('keydown', escape)
   })
 
-  async function submit() {
-    if (busy.current || !task.trim() || voice.mode !== 'idle') return
+  useEffect(() => api.onHalt(halt))
+  async function submit(spoken?: string) {
+    const text = (spoken ?? task).trim()
+    if (!text || voice.mode !== 'idle') return
     if (!settings?.hasKey) {
       change('config')
       return
     }
     busy.current = true
+    const followUp = !!last
+    remember(text)
+    edit('')
+    ask(undefined)
     log([])
     expand(false)
     finish(undefined)
     setRunning(true)
     warn('')
-    try {
-      finish(await api.start({ task, target }))
-    } catch {
-      finish({ status: 'error', message: 'Verbindung zur App unterbrochen.', ms: 0 })
-    } finally {
-      setRunning(false)
-      ask(undefined)
-      busy.current = false
+    explain(false)
+    const result = await turns.submit({
+      task: text,
+      target,
+      mode,
+      auto: !!settings.gateway && auto,
+      vision,
+      followUp,
+    })
+    if (!result) return
+    finish(result)
+    setRunning(false)
+    ask(undefined)
+    busy.current = false
+  }
+  async function storeGateway(value: string) {
+    if (!(await api.key(value, true))) {
+      warn('Gateway-Schlüssel konnte nicht gespeichert werden.')
+      return
     }
+    configure(await api.settings())
+    enterGateway('')
+    setAuto(false)
+    warn(value ? 'Gateway-Schlüssel gespeichert.' : 'Gateway-Schlüssel entfernt.')
   }
   async function store(value: string) {
     if (!(await api.key(value))) {
@@ -158,10 +247,16 @@ function App() {
     ask(undefined)
   }
   function reset(reuse = false) {
+    setAuto(false)
+    setVision(false)
     finish(undefined)
     log([])
     expand(false)
-    if (!reuse) edit('')
+    edit(reuse ? last : '')
+    remember('')
+    api.clear()
+    explain(false)
+    warn('')
     requestAnimationFrame(() => prompt.current?.focus())
   }
   const dictating = voice.mode !== 'idle'
@@ -204,7 +299,11 @@ function App() {
         )}
         <div className="grow" />
         {panel === 'home' && (
-          <button title="Einstellungen" disabled={running || dictating} onClick={() => change('config')}>
+          <button
+            title="Einstellungen"
+            disabled={running || dictating || live.active}
+            onClick={() => change('config')}
+          >
             <Settings2 />
           </button>
         )}
@@ -212,6 +311,7 @@ function App() {
           title="Ausblenden"
           onClick={() => {
             if (dictating) voice.cancel()
+            live.close()
             api.hide()
           }}
         >
@@ -256,6 +356,40 @@ function App() {
             </button>
           )}
           <hr />
+          <strong>Vercel AI Gateway</strong>
+          <p>
+            {settings?.gateway
+              ? 'Schlüssel hinterlegt.'
+              : 'Für Live-Sprache und automatische Klickprüfung wird ein Gateway-Schlüssel benötigt.'}{' '}
+            Scribe v2 Realtime transkribiert Sprache. GPT-6 Luna Decisions prüft ausgewählte Klicks.
+          </p>
+          {!settings?.gatewayEnv && (
+            <>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (gatewayInput.trim()) void storeGateway(gatewayInput.trim())
+                }}
+              >
+                <input
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Vercel AI Gateway Key"
+                  value={gatewayInput}
+                  onChange={(e) => enterGateway(e.target.value)}
+                />
+                <button className="primary" disabled={!gatewayInput.trim()}>
+                  Speichern
+                </button>
+              </form>
+              {settings?.gateway && (
+                <button className="text" onClick={() => storeGateway('')}>
+                  Gateway-Schlüssel entfernen
+                </button>
+              )}
+            </>
+          )}
+          <hr />
           <strong>Bedienung</strong>
           <p>
             {settings?.toggle ? shortcut + 'Leertaste für Glide. ' : 'Globales Einblenden nicht verfügbar. '}
@@ -285,18 +419,23 @@ function App() {
           <strong>Zusätzlich eine App bedienen</strong>
           <p>
             Öffne ein einzelnes Testfenster in einer VM oder einem separaten Benutzerkonto. Glide sendet die
-            lesbaren Fensterinhalte an DeepSeek. Klicks, Eingaben und Bilder musst du einzeln freigeben.
+            lesbaren Fensterinhalte an DeepSeek. Glide fragt standardmäßig vor jedem Klick, jeder Eingabe und
+            jedem Bild.
           </p>
           <form
             onSubmit={(e) => {
               e.preventDefault()
+              reset()
               choose(draft.trim())
+              setAuto(false)
+              setVision(false)
               change('home')
             }}
           >
             <input
               autoFocus
               placeholder={mac ? 'App-Name, z. B. TextEdit' : 'Name der geöffneten App'}
+              list="open-apps"
               maxLength={128}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -305,11 +444,31 @@ function App() {
               Freigeben
             </button>
           </form>
+          <datalist id="open-apps">
+            {apps.map((app) => (
+              <option key={app} value={app} />
+            ))}
+          </datalist>
+          {apps.length > 0 && (
+            <div className="targets">
+              {apps
+                .filter((app) => app.toLocaleLowerCase().includes(draft.trim().toLocaleLowerCase()))
+                .map((app) => (
+                  <button key={app} className="soft" type="button" onClick={() => setDraft(app)}>
+                    {app}
+                  </button>
+                ))}
+            </div>
+          )}
           <p>{desktop || 'Desktop-Zugriff wird geprüft …'}</p>
+          {target && <p>Aktuell freigegeben · {target}</p>}
           <button
             className="text"
             onClick={() => {
+              reset()
               choose('')
+              setAuto(false)
+              setVision(false)
               change('home')
             }}
           >
@@ -319,73 +478,9 @@ function App() {
       ) : (
         <>
           <section className="sheet">
-            {!running && !result ? (
-              <>
-                <textarea
-                  ref={prompt}
-                  autoFocus
-                  rows={2}
-                  maxLength={4000}
-                  value={task}
-                  aria-label="Auftrag"
-                  placeholder="Was soll ich für dich erledigen?"
-                  onChange={(e) => edit(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault()
-                      void submit()
-                    }
-                  }}
-                />
-                <div className="row">
-                  <button
-                    className="scope"
-                    disabled={dictating}
-                    title="Zugriff wählen"
-                    onClick={() => change('scope')}
-                  >
-                    {target ? <Monitor /> : <FolderOpen />}
-                    <span>{target || 'Arbeitsordner'}</span>
-                    <ChevronDown size={14} />
-                  </button>
-                  <div className="grow" />
-                  <button
-                    className={'mic ' + voice.mode}
-                    title={micLabel}
-                    onClick={() => {
-                      warn('')
-                      void voice.toggle()
-                    }}
-                  >
-                    {voice.mode === 'processing' ? (
-                      <LoaderCircle className="spin" />
-                    ) : voice.mode === 'recording' ? (
-                      <Square fill="currentColor" />
-                    ) : (
-                      <Mic />
-                    )}
-                  </button>
-                  <button
-                    className="send"
-                    title="Auftrag starten"
-                    disabled={!task.trim() || dictating}
-                    onClick={submit}
-                  >
-                    <ArrowUp size={22} />
-                  </button>
-                </div>
-                {dictating && (
-                  <div className="dictate">
-                    {voice.mode === 'recording'
-                      ? 'Ich höre zu … Zum Beenden auf das Quadrat klicken.'
-                      : micLabel}
-                    <button onClick={voice.cancel}>Abbrechen</button>
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="task">{task}</div>
+            {(running || result) && (
+              <div className="activity">
+                <div className="task">{last}</div>
                 <div className="row status">
                   {running ? (
                     <LoaderCircle className="spin" />
@@ -400,14 +495,14 @@ function App() {
                         ? 'Freigabe erforderlich'
                         : action?.text || 'Starte …'
                       : result?.status === 'done'
-                        ? 'Erledigt'
+                        ? 'Abgeschlossen'
                         : result?.status === 'stopped'
                           ? 'Gestoppt'
                           : 'Nicht abgeschlossen'}
                   </strong>
                   <div className="grow" />
                   {running ? (
-                    <button className="danger" onClick={() => api.stop()}>
+                    <button className="danger" onClick={halt}>
                       <Square size={13} fill="currentColor" />
                       Stopp
                     </button>
@@ -462,13 +557,184 @@ function App() {
                     ))}
                   </div>
                 )}
-              </>
+              </div>
+            )}
+
+            <textarea
+              ref={prompt}
+              autoFocus
+              rows={last ? 1 : 2}
+              maxLength={4000}
+              value={task}
+              aria-label="Auftrag"
+              placeholder={
+                running
+                  ? 'Auftrag korrigieren …'
+                  : last
+                    ? 'Was soll ich als Nächstes tun?'
+                    : mode === 'guide'
+                      ? 'Was soll ich dir zeigen?'
+                      : 'Was soll ich für dich erledigen?'
+              }
+              onChange={(e) => {
+                if (busy.current) interrupt()
+                edit(e.target.value)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  void submit()
+                }
+              }}
+            />
+            {live.active && (
+              <div className="listening" role="status">
+                <AudioLines />
+                {live.status === 'opening'
+                  ? 'Verbinde …'
+                  : live.draft || 'Ich höre zu. Sag „Stopp“, um zu beenden.'}
+                <button onClick={() => live.close()}>Stumm</button>
+              </div>
+            )}
+            {consent && (
+              <div className="approval">
+                <p>
+                  Live überträgt dein Mikrofon über Vercel an ElevenLabs. Nach Sprechpausen startet Glide den
+                  Auftrag automatisch. Wenn du erneut sprichst, unterbricht das den laufenden Auftrag. Maximal
+                  fünf Minuten, kostenpflichtig.
+                </p>
+                <div className="row">
+                  <button onClick={() => explain(false)}>Abbrechen</button>
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      allow(true)
+                      explain(false)
+                      warn('')
+                      void live.open()
+                    }}
+                  >
+                    Live starten
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="row controls">
+              <button
+                className="scope"
+                disabled={running || dictating || live.active}
+                title="Zugriff wählen"
+                onClick={() => change('scope')}
+              >
+                {target ? <Monitor /> : <FolderOpen />}
+                <span>{target || 'Arbeitsordner'}</span>
+                <ChevronDown />
+              </button>
+              <div className="modes" aria-label="Modus">
+                <button
+                  disabled={running}
+                  aria-pressed={mode === 'guide'}
+                  title="Nur zeigen und erklären"
+                  onClick={() => {
+                    setMode('guide')
+                    setAuto(false)
+                  }}
+                >
+                  <ScanEye />
+                  Zeigen
+                </button>
+                <button
+                  disabled={running}
+                  aria-pressed={mode === 'drive'}
+                  title="Aktionen ausführen"
+                  onClick={() => {
+                    setMode('drive')
+                    api.clearMarker()
+                  }}
+                >
+                  <MousePointer2 />
+                  Tun
+                </button>
+              </div>
+              <div className="grow" />
+              <button
+                disabled={dictating}
+                title="Live-Sprache über Vercel AI Gateway"
+                className="live"
+                aria-pressed={live.active}
+                onClick={toggleLive}
+              >
+                <AudioLines />
+                Live
+              </button>
+              {!live.active && (
+                <button
+                  className={'mic ' + voice.mode}
+                  title={micLabel}
+                  onClick={() => {
+                    warn('')
+                    void voice.toggle()
+                  }}
+                >
+                  {voice.mode === 'processing' ? (
+                    <LoaderCircle className="spin" />
+                  ) : voice.mode === 'recording' ? (
+                    <Square fill="currentColor" />
+                  ) : (
+                    <Mic />
+                  )}
+                </button>
+              )}
+              <button
+                className="send"
+                title={running ? 'Auftrag korrigieren' : 'Auftrag starten'}
+                disabled={!task.trim() || dictating}
+                onClick={() => void submit()}
+              >
+                <ArrowUp />
+              </button>
+            </div>
+            {dictating && (
+              <div className="dictate">
+                {voice.mode === 'recording' ? 'Ich höre zu … Zum Beenden auf das Quadrat klicken.' : micLabel}
+                <button onClick={voice.cancel}>Abbrechen</button>
+              </div>
+            )}
+            {target && (
+              <div className="options">
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={running || live.active}
+                    checked={vision}
+                    onChange={(e) => setVision(e.target.checked)}
+                  />
+                  Geänderte Fensterbilder während der Arbeit an DeepSeek senden
+                </label>
+                {mode === 'drive' && settings?.gateway && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={running || live.active}
+                      checked={auto}
+                      onChange={(e) => setAuto(e.target.checked)}
+                    />
+                    Einfache Klicks automatisch erlauben · Auftrag und Aktion über Vercel prüfen
+                  </label>
+                )}
+              </div>
             )}
           </section>
           <footer>
             <span className={settings?.hasKey ? 'dot ready' : 'dot'} />
             {settings?.hasKey ? 'DeepSeek Flash' : 'API-Schlüssel fehlt'}
             <div className="grow" />
+            {mode === 'guide' && last && (
+              <button onClick={() => api.clearMarker()}>
+                <EyeOff />
+                Markierung aus
+              </button>
+            )}
             <button
               title="Arbeitsordner öffnen"
               onClick={async () => {

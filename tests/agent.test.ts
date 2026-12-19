@@ -232,3 +232,28 @@ test('temporary provider failure retries inference without repeating a write', a
   assert.equal(count, 1)
   assert.equal(bodies[1], bodies[2])
 })
+
+test('follow up sends only recent window frame, no stale screenshots or model calls', async (t) => {
+  const { options, bodies } = setup(t, [
+    [call('desktop_point', { ref: '@current:e1', label: 'The target' })],
+    'Gezeigt.',
+  ])
+  options.guide = true
+  options.initialWindow = '@current:e1'
+  options.history = [{ task: 'Find an element', result: 'Interrupted' }]
+  const images = ['data:image/jpeg;base64,QUJD', 'data:image/jpeg;base64,REVG']
+  options.takeFrame = () => images.shift()
+  options.tools = [tool('desktop_point', async () => ({ text: 'pointed', observed: true }))]
+  assert.equal(await runAgent(options), 'Gezeigt.')
+  assert.match(bodies[0], /ZEIGEN/)
+  assert.match(bodies[0], /Interrupted/)
+  assert.match(bodies[0], /QUJD/)
+  assert.doesNotMatch(bodies[1], /QUJD/)
+  assert.match(bodies[1], /REVG/)
+})
+
+test('a preloaded window cannot serve as verification of actions not taken', async (t) => {
+  const { options } = setup(t, ['Fertig.', 'Fertig.'])
+  options.initialWindow = 'Current window'
+  await assert.rejects(runAgent(options), /bestätigt/)
+})

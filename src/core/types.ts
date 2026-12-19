@@ -16,6 +16,10 @@ export interface Step {
   text: string
 }
 export interface AgentOptions {
+  history?: { task: string; result: string }[]
+  guide?: boolean
+  initialWindow?: string
+  takeFrame?: () => string | undefined
   key: string
   task: string
   tools: Tool[]
