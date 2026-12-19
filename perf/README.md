@@ -1,0 +1,44 @@
+# Glide · Leistungsverlauf
+
+Jede Zeile zeigt einen geprüften Lauf mit simuliertem Modell und Testfenster in Boat. Alle Szenarien bestanden, ohne Sicherheitsverstöße, Aktionen nach Stopp oder falsche Erfolgsmeldungen. Nur Werte innerhalb derselben Reihe vergleichen. Einzelne Unterschiede können Messrauschen sein.
+
+[Messung ergänzen](METHOD.md) · [Kennzahlen](../bench/README.md) · [Alle Daten](history.json)
+
+## all · form-v1 · 100 × 14 Szenarien
+
+linux 7.0.0-44-generic · x64 · AMD EPYC · 4 CPU · 7.75 GiB · Node 24.22.1 · Szenarien `a42b7566`
+
+Balken zeigen den Median bis zum Abschluss ab null. Kürzer ist schneller. Alle Zeiten in ms, jeweils Median außer P95.
+
+| Commit | UTC | Erste Aktion | Abschluss | Verlauf | P95 | Stopp |
+| --- | --- | ---: | ---: | :--- | ---: | ---: |
+| `ff4821bc` | 2026-12-19 11:11:18 | 0.493 | 2.035 | `█████████████` | 353.196 | 0.028 |
+| `8d0acb72` | 2026-12-19 11:27:06 | 0.605 | 2.502 | `████████████████` | 354.062 | 0.026 |
+
+| Commit | Prüfungen | Gelöste Aufgaben | Erster Versuch | Wiederherstellung | Modellaufrufe je Aufgabe |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `ff4821bc` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
+| `8d0acb72` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
+
+Electron 45.8.2 · 10 s Leerlauf / 30 s Last · Start als Einzelwert, Feedback als Median im verborgenen Fenster. CPU und RAM sind Mittelwerte.
+
+| Commit | Start ms | Feedback ms (n) | CPU % leer / aktiv | RAM MiB leer / aktiv | Spitze MiB aktiv |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `ff4821bc` | 428 | 13.9 (29) | 0.10 / 1.43 | 534.6 / 560.7 | 566.8 |
+| `8d0acb72` | 491 | 13.6 (29) | 0.15 / 1.66 | 533.7 / 558.3 | 565.9 |
+
+## offline · form-v1 · 100 × 14 Szenarien
+
+linux 7.0.0-44-generic · x64 · AMD EPYC · 4 CPU · 7.75 GiB · Node 24.22.1 · Szenarien `a42b7566`
+
+Balken zeigen den Median bis zum Abschluss ab null. Kürzer ist schneller. Alle Zeiten in ms, jeweils Median außer P95.
+
+| Commit | UTC | Erste Aktion | Abschluss | Verlauf | P95 | Stopp |
+| --- | --- | ---: | ---: | :--- | ---: | ---: |
+| `ff4821bc` | 2026-12-19 11:25:22 | 0.637 | 2.589 | `████████████████` | 354.435 | 0.032 |
+| `8d0acb72` | 2026-12-19 11:26:25 | 0.597 | 2.479 | `███████████████` | 353.960 | 0.026 |
+
+| Commit | Prüfungen | Gelöste Aufgaben | Erster Versuch | Wiederherstellung | Modellaufrufe je Aufgabe |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `ff4821bc` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |
+| `8d0acb72` | 1400 | 1000 | 40.0% | 100.0% | 5.30 |

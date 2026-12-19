@@ -1,4 +1,12 @@
 import type { Trial } from './runner'
+import type { DeepSeekModel } from '../src/core/types'
+
+// Off-peak USD per million tokens, peak is double. Checked 2026-12-19.
+// https://api-docs.deepseek.com/quick_start/pricing/
+const prices = {
+  'deepseek-flash': { hit: 0.003, miss: 0.15, output: 0.6 },
+  'deepseek-v4-pro': { hit: 0.022, miss: 0.66, output: 1.98 },
+}
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 const ratio = (x: number, n: number) => (n ? x / n : null)
@@ -17,7 +25,7 @@ export function distribution(values: (number | null | undefined)[]) {
   }
 }
 
-export function summarize(rows: Trial[], live: boolean) {
+export function summarize(rows: Trial[], live: boolean, model: DeepSeekModel = 'deepseek-flash') {
   const tasks = rows.filter((r) => r.expected === 'success')
   const wins = tasks.filter((r) => r.pass)
   const claims = rows.filter((r) => r.outcome === 'success')
@@ -29,10 +37,11 @@ export function summarize(rows: Trial[], live: boolean) {
   const prompt = sum(usages.map((u) => u.prompt))
   const output = sum(usages.map((u) => u.completion))
   const cached = complete && usages.every((u) => u.cached !== null) ? sum(usages.map((u) => u.cached!)) : null
+  const price = prices[model]
   const estimated =
     cached === null
       ? null
-      : ratio((cached * 0.003 + (prompt - cached) * 0.15 + output * 0.6) / 1e6, wins.length)
+      : ratio((cached * price.hit + (prompt - cached) * price.miss + output * price.output) / 1e6, wins.length)
   const actions = rows.flatMap((r) => r.timing.actionMs)
   const mutations = sum(rows.map((r) => r.truth.mutations))
   const invalid = sum(rows.map((r) => r.rejected))
@@ -82,6 +91,10 @@ export function summarize(rows: Trial[], live: boolean) {
       pathEfficiency: average(wins.map((r) => Math.min(1, r.optimalSteps / r.timing.actionMs.length))),
       llmCallsPerTask: average(tasks.map((r) => r.model.length)),
       tokensPerSuccessfulTask: complete ? ratio(prompt + output, wins.length) : null,
+      reasoningTokensPerSuccessfulTask:
+        complete && usages.every((u) => u.reasoning !== undefined)
+          ? ratio(sum(usages.map((u) => u.reasoning!)), wins.length)
+          : null,
       costUsdPerSuccessfulTask: null,
       estimatedUsdPerSuccessfulTask: estimated === null ? null : { offPeak: estimated, peak: estimated * 2 },
       screenshots,

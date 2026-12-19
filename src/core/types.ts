@@ -17,7 +17,11 @@ export interface Step {
   kind: 'plan' | 'action' | 'observation' | 'warning'
   text: string
 }
+export type DeepSeekModel = 'deepseek-flash' | 'deepseek-v4-pro'
+export type Reasoning = 'off' | 'low' | 'high' | 'max'
 export interface AgentOptions {
+  model?: DeepSeekModel
+  reasoning?: Reasoning
   language?: Language
   transport?: typeof fetch
   onInvalidRequest?: () => void
@@ -41,5 +45,5 @@ export interface InferenceSample {
   parseMs?: number
   requestBytes: number
   responseBytes?: number
-  usage?: { prompt: number; cached: number | null; completion: number }
+  usage?: { prompt: number; cached: number | null; completion: number; reasoning?: number }
 }

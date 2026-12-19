@@ -22,6 +22,7 @@
     "bench:resources": "npm run build && tsx bench/cli.ts resources",
     "bench:robustness": "tsx bench/cli.ts robustness",
     "bench:compare": "tsx bench/cli.ts compare",
+    "bench:history": "tsx bench/history-cli.ts",
     "bench:live": "npm run build && node launch.mjs --bench-live",
     "verify": "npm run check && npm test && npm run bench:offline",
     "bench:speech": "npm run build && node launch.mjs --bench-live --speech",

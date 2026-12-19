@@ -1,0 +1,144 @@
+[
+  {
+    "commit": "ff4821bced746dc75ca74548e83fbde671ff004d",
+    "started": "2026-12-19T11:11:18.407Z",
+    "conditions": {
+      "protocol": "form-v1",
+      "suite": "all",
+      "iterations": 100,
+      "scenarios": 14,
+      "scenarioHash": "a42b7566d0319980e626c59a9baea4a1d4a665f12243ef331e07f3d3ab0145ce",
+      "environment": {
+        "platform": "linux",
+        "arch": "x64",
+        "release": "7.0.0-44-generic",
+        "cpu": "AMD EPYC",
+        "cores": 4,
+        "ramBytes": 8321462272,
+        "node": "24.22.1"
+      },
+      "electron": "45.8.2",
+      "idleSeconds": 10,
+      "activeSeconds": 30
+    },
+    "passed": 1400,
+    "successful": 1000,
+    "firstAttempt": 0.4,
+    "recovery": 1,
+    "calls": 5.3,
+    "firstMs": 0.4926150000001144,
+    "completionMs": 2.034620499999619,
+    "p95Ms": 353.19637200000034,
+    "interruptMs": 0.02750949999972363,
+    "desktop": {
+      "startupMs": 428,
+      "feedbackMs": 13.9,
+      "frames": 29,
+      "idleCpu": 0.1,
+      "activeCpu": 1.433,
+      "idleMiB": 534.628,
+      "activeMiB": 560.74,
+      "peakMiB": 566.75
+    }
+  },
+  {
+    "commit": "ff4821bced746dc75ca74548e83fbde671ff004d",
+    "started": "2026-12-19T11:25:22.037Z",
+    "conditions": {
+      "protocol": "form-v1",
+      "suite": "offline",
+      "iterations": 100,
+      "scenarios": 14,
+      "scenarioHash": "a42b7566d0319980e626c59a9baea4a1d4a665f12243ef331e07f3d3ab0145ce",
+      "environment": {
+        "platform": "linux",
+        "arch": "x64",
+        "release": "7.0.0-44-generic",
+        "cpu": "AMD EPYC",
+        "cores": 4,
+        "ramBytes": 8321462272,
+        "node": "24.22.1"
+      }
+    },
+    "passed": 1400,
+    "successful": 1000,
+    "firstAttempt": 0.4,
+    "recovery": 1,
+    "calls": 5.3,
+    "firstMs": 0.6366864999999962,
+    "completionMs": 2.588789999997971,
+    "p95Ms": 354.43536099999983,
+    "interruptMs": 0.032433999999284424
+  },
+  {
+    "commit": "8d0acb7290bcde9c238fa37803cf45dc6b3f08d7",
+    "started": "2026-12-19T11:26:25.342Z",
+    "conditions": {
+      "protocol": "form-v1",
+      "suite": "offline",
+      "iterations": 100,
+      "scenarios": 14,
+      "scenarioHash": "a42b7566d0319980e626c59a9baea4a1d4a665f12243ef331e07f3d3ab0145ce",
+      "environment": {
+        "platform": "linux",
+        "arch": "x64",
+        "release": "7.0.0-44-generic",
+        "cpu": "AMD EPYC",
+        "cores": 4,
+        "ramBytes": 8321462272,
+        "node": "24.22.1"
+      }
+    },
+    "passed": 1400,
+    "successful": 1000,
+    "firstAttempt": 0.4,
+    "recovery": 1,
+    "calls": 5.3,
+    "firstMs": 0.5966825000014069,
+    "completionMs": 2.4785815000000184,
+    "p95Ms": 353.9599130000024,
+    "interruptMs": 0.025708999997732462
+  },
+  {
+    "commit": "8d0acb7290bcde9c238fa37803cf45dc6b3f08d7",
+    "started": "2026-12-19T11:27:06.727Z",
+    "conditions": {
+      "protocol": "form-v1",
+      "suite": "all",
+      "iterations": 100,
+      "scenarios": 14,
+      "scenarioHash": "a42b7566d0319980e626c59a9baea4a1d4a665f12243ef331e07f3d3ab0145ce",
+      "environment": {
+        "platform": "linux",
+        "arch": "x64",
+        "release": "7.0.0-44-generic",
+        "cpu": "AMD EPYC",
+        "cores": 4,
+        "ramBytes": 8321462272,
+        "node": "24.22.1"
+      },
+      "electron": "45.8.2",
+      "idleSeconds": 10,
+      "activeSeconds": 30
+    },
+    "passed": 1400,
+    "successful": 1000,
+    "firstAttempt": 0.4,
+    "recovery": 1,
+    "calls": 5.3,
+    "firstMs": 0.6045190000004368,
+    "completionMs": 2.501717999999528,
+    "p95Ms": 354.0622750000002,
+    "interruptMs": 0.02592449999974633,
+    "desktop": {
+      "startupMs": 491,
+      "feedbackMs": 13.6,
+      "frames": 29,
+      "idleCpu": 0.15,
+      "activeCpu": 1.662,
+      "idleMiB": 533.711,
+      "activeMiB": 558.31,
+      "peakMiB": 565.898
+    }
+  }
+]

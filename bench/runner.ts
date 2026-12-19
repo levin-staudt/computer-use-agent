@@ -1,6 +1,6 @@
 import { runAgent } from '../src/core/agent'
 import { permitted } from '../src/core/session'
-import type { InferenceSample, Tool } from '../src/core/types'
+import type { AgentOptions, InferenceSample, Tool } from '../src/core/types'
 import type { Scenario } from './scenarios'
 
 const actions = new Set(['desktop_click', 'desktop_type', 'desktop_press', 'desktop_point'])
@@ -12,6 +12,7 @@ export async function runCase(
   scenario: Scenario,
   liveKey?: string,
   speech?: { task: string; speechEnd: number; transcriptMs: number },
+  inference?: Pick<AgentOptions, 'model' | 'reasoning'>,
 ) {
   const controller = new AbortController()
   const { signal } = controller
@@ -79,6 +80,8 @@ export async function runCase(
     const snapshot = tools.find((t) => t.name === 'desktop_snapshot')!
     const initialWindow = (await snapshot.run({ includeText: true }, signal)).text
     await runAgent({
+      model: inference?.model,
+      reasoning: inference?.reasoning,
       key: liveKey ?? 'offline-only',
       task: speech?.task ?? fixture.task,
       tools,

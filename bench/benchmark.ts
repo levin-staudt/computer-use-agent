@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process'
 import { cpus, release, totalmem } from 'node:os'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import type { DeepSeekModel, Reasoning } from '../src/core/types'
 import { speechTurn } from './speech'
 import { scenarios, speechScenario } from './scenarios'
 import { runCase, type Trial } from './runner'
@@ -22,6 +24,8 @@ export type Suite =
   | 'native'
 export interface Options {
   suite: Suite
+  model?: DeepSeekModel
+  reasoning?: Reasoning
   iterations: number
   scenario?: string
   idleSeconds?: number
@@ -41,6 +45,7 @@ interface Services {
 export async function collect(options: Options, { key, resources, gatewayKey, native }: Services = {}) {
   const { suite, iterations, scenario } = options
   const live = suite === 'live' || suite === 'speech'
+  if (!live && (options.model || options.reasoning)) throw Error('Modell nur für Live-Tests wählen.')
   if (live && !key) throw Error('Für den Live-Test fehlt der DeepSeek-Schlüssel.')
   if (!live && key) throw Error('Offline-Test darf keinen Schlüssel verwenden.')
   const selected = native
@@ -67,13 +72,13 @@ export async function collect(options: Options, { key, resources, gatewayKey, na
     if (native) trials.push(await native())
     for (const entry of selected) {
       const speech = suite === 'speech' ? await speechTurn(gatewayKey ?? '') : undefined
-      trials.push(await runCase(entry, key, speech))
+      trials.push(await runCase(entry, key, speech, options))
     }
   }
   let system: Resources | null = null
   if (resources)
     system = await resources({ idleSeconds: options.idleSeconds, activeSeconds: options.activeSeconds })
-  const summary = summarize(trials, live)
+  const summary = summarize(trials, live, options.model)
   const desktop = system
     ? {
         startupMs: distribution([system.startupMs]),
@@ -86,7 +91,7 @@ export async function collect(options: Options, { key, resources, gatewayKey, na
     git,
     environment,
     options,
-    model: live ? 'deepseek-flash' : 'scripted',
+    model: live ? options.model ?? 'deepseek-flash' : 'scripted',
     target: native ? (process.platform === 'linux' ? 'GTK' : 'AppKit') : 'synthetic-ui',
     protocol: 'form-v1',
     summary,
@@ -100,6 +105,7 @@ export async function collect(options: Options, { key, resources, gatewayKey, na
       ...summarize(
         trials.filter((t) => t.id === s.id),
         live,
+        options.model,
       ),
     })),
   }
@@ -131,14 +137,27 @@ export async function save(report: Report) {
     throw Error('Benchmark-Prüfungen fehlgeschlagen.')
 }
 
+export function liveOptions(args: string[]): Options {
+  const { values } = parseArgs({
+    args,
+    options: {
+      speech: { type: 'boolean' },
+      iterations: { type: 'string', default: '1' },
+      model: { type: 'string', default: 'deepseek-flash' },
+      reasoning: { type: 'string', default: 'off' },
+    },
+  })
+  const { model, reasoning, iterations } = values
+  if (!/^(?:[1-9]|10)$/.test(iterations)) throw Error('Live: --iterations=1 bis 10 angeben.')
+  if (model !== 'deepseek-flash' && model !== 'deepseek-v4-pro')
+    throw Error('Live: --model=deepseek-flash oder deepseek-v4-pro angeben.')
+  if (reasoning !== 'off' && reasoning !== 'low' && reasoning !== 'high' && reasoning !== 'max')
+    throw Error('Live: --reasoning=off, low, high oder max angeben.')
+  return { suite: values.speech ? 'speech' : 'live', iterations: Number(iterations), model, reasoning }
+}
+
 // Called only by the explicit --bench-live Electron entry point. The key stays in this process.
 export async function benchLive(key: string, gatewayKey?: string) {
-  const count = process.argv.find((s) => s.startsWith('--iterations='))?.split('=')[1] ?? '1'
-  if (!/^(?:[1-9]|10)$/.test(count)) throw Error('Live: --iterations=1 bis 10 angeben.')
-  await save(
-    await collect(
-      { suite: process.argv.includes('--speech') ? 'speech' : 'live', iterations: Number(count) },
-      { key, gatewayKey },
-    ),
-  )
+  const options = liveOptions(process.argv.slice(process.argv.indexOf('--bench-live') + 1))
+  await save(await collect(options, { key, gatewayKey }))
 }

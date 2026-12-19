@@ -9,6 +9,7 @@ const tokenUsage = z
     prompt_tokens: z.int().nonnegative(),
     completion_tokens: z.int().nonnegative(),
     prompt_cache_hit_tokens: z.int().nonnegative().optional(),
+    completion_tokens_details: z.object({ reasoning_tokens: z.int().nonnegative().nullish() }).nullish(),
   })
   .refine((value) => (value.prompt_cache_hit_tokens ?? 0) <= value.prompt_tokens)
 
@@ -16,6 +17,7 @@ const reply = z.object({
   finish_reason: z.enum(['stop', 'tool_calls', 'length', 'content_filter']),
   message: z.object({
     content: z.string().nullish(),
+    reasoning_content: z.string().nullish(),
     tool_calls: z
       .array(
         z.object({
@@ -64,9 +66,11 @@ ${response}`
 // Keep the API key only in the authorization header. Never surface provider bodies or transport errors.
 async function complete(options: AgentOptions, messages: Message[]) {
   const { signal, key, tools, emit } = options
+  const effort = options.reasoning === 'off' ? undefined : options.reasoning
   const body = JSON.stringify({
-    model: 'deepseek-flash',
-    thinking: { type: 'disabled' },
+    model: options.model ?? 'deepseek-flash',
+    thinking: { type: effort ? 'enabled' : 'disabled' },
+    reasoning_effort: effort,
     max_tokens: 4096,
     messages,
     tools: tools.length
@@ -106,6 +110,8 @@ async function complete(options: AgentOptions, messages: Message[]) {
               prompt_cache_hit_tokens,
             } = usage.data
             sample.usage = { prompt, completion, cached: prompt_cache_hit_tokens ?? null }
+            const reasoning = usage.data.completion_tokens_details?.reasoning_tokens
+            if (reasoning != null && reasoning <= completion) sample.usage.reasoning = reasoning
           }
         }
         if (!parsed.success) throw new Error('DeepSeek hat keine gültige Antwort geliefert.')
@@ -222,6 +228,12 @@ export async function runAgent(options: AgentOptions): Promise<string> {
     const response = await complete(options, messages)
     signal.throwIfAborted()
     const requests = response.tool_calls ?? []
+    // Thinking with tools requires replay on every turn, including verification prompts.
+    // Keep this opaque field only in the transient API messages for this run.
+    const reasoning =
+      tools.length && options.reasoning && options.reasoning !== 'off'
+        ? response.reasoning_content
+        : undefined
     if (!requests.length) {
       const answer = redact(response.content?.trim() ?? '')
       if (errorPrefix.test(answer))
@@ -231,6 +243,8 @@ export async function runAgent(options: AgentOptions): Promise<string> {
       if (result && (confirmed || (!calls && answerPrefix.test(answer)))) return result
       if (prompted) throw new Error('Das Ergebnis konnte nicht bestätigt werden.')
       prompted = true
+      if (reasoning != null)
+        messages.push({ role: 'assistant', content: response.content ?? '', reasoning_content: reasoning })
       messages.push({
         role: 'user',
         content: english
@@ -240,8 +254,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
       continue
     }
 
-    // Strip model prose and any reasoning fields. Only tool calls belong in the trace.
-    messages.push({ role: 'assistant', content: null, tool_calls: requests })
+    messages.push({ role: 'assistant', content: null, tool_calls: requests, reasoning_content: reasoning })
     let skip = false
     let image: string | undefined
     for (const call of requests) {
