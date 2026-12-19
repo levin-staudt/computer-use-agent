@@ -9,10 +9,15 @@ const tokenUsage = z
   .object({
     prompt_tokens: z.int().nonnegative(),
     completion_tokens: z.int().nonnegative(),
+    prompt_tokens_details: z.object({ cached_tokens: z.int().nonnegative().optional() }).nullish(),
     prompt_cache_hit_tokens: z.int().nonnegative().optional(),
     completion_tokens_details: z.object({ reasoning_tokens: z.int().nonnegative().nullish() }).nullish(),
   })
-  .refine((value) => (value.prompt_cache_hit_tokens ?? 0) <= value.prompt_tokens)
+  .refine(
+    (value) =>
+      (value.prompt_cache_hit_tokens ?? value.prompt_tokens_details?.cached_tokens ?? 0) <=
+      value.prompt_tokens,
+  )
 
 const reply = z.object({
   finish_reason: z.enum(['stop', 'tool_calls', 'length', 'content_filter']),
@@ -114,6 +119,7 @@ async function complete(
     let dispatched = false
     const timeout = AbortSignal.timeout(45_000)
     const start = performance.now()
+    options.onInferenceStart?.()
     const sample: InferenceSample = { durationMs: 0, requestBytes: Buffer.byteLength(body) }
     try {
       const response = await (options.transport ?? fetch)('https://api.deepseek.com/chat/completions', {
@@ -140,7 +146,11 @@ async function complete(
               completion_tokens: completion,
               prompt_cache_hit_tokens,
             } = usage.data
-            sample.usage = { prompt, completion, cached: prompt_cache_hit_tokens ?? null }
+            sample.usage = {
+              prompt,
+              completion,
+              cached: prompt_cache_hit_tokens ?? usage.data.prompt_tokens_details?.cached_tokens ?? null,
+            }
             const reasoning = usage.data.completion_tokens_details?.reasoning_tokens
             if (reasoning != null && reasoning <= completion) sample.usage.reasoning = reasoning
           }

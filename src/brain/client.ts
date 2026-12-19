@@ -1,3 +1,4 @@
+import { costSchema, type Cost } from '../core/cost'
 import { fork } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -30,12 +31,12 @@ type Task = Pick<
   | 'takeFrame'
   | 'history'
   | 'guide'
-> & { gateway?: string; vision: boolean }
+> & { gateway?: string; vision: boolean; cost?: (cost: Cost) => void }
 
 // One isolated planner per model-backed task. Local commands and idle UI
 // never spawn a planner. The desktop client is the sole owner of OS actions.
 export function plan(task: Task): Promise<string> {
-  const { signal, key, gateway = '', vision, takeFrame, tools, emit, ...goal } = task
+  const { signal, key, gateway = '', vision, takeFrame, tools, emit, cost, ...goal } = task
   signal.throwIfAborted()
   const registry = capabilities(tools, !!goal.guide, vision, !!gateway)
   const session = randomUUID()
@@ -114,6 +115,7 @@ export function plan(task: Task): Promise<string> {
               }, 100)
             return
           }
+          if (type === 'task.cost') return cost?.(costSchema.parse(data))
           if (type === 'task.progress') return emit(step.parse(data))
           if (type === 'computer.input.cancel') {
             if (data.request === sequence) active?.abort()

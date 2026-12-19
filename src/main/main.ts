@@ -2,7 +2,9 @@ import { app, BrowserWindow, globalShortcut, ipcMain, screen, session } from 'el
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
 import { transcribeClip } from './clip'
-import { Glide } from '../cli/runtime'
+import { Meter } from '../core/cost'
+import { Archive } from './archive'
+import { Glide, request } from '../cli/runtime'
 import { EmergencyKey } from './emergency'
 import { trackAvoidance } from './avoidance'
 import { checkInterface } from './smoke'
@@ -12,7 +14,7 @@ import { mouseMoved } from '../core/session'
 import { clearMarker, showMarker } from './overlay'
 import { observeWindow } from './frames'
 import { desktopStatus } from '../core/desktop'
-import { forgetKey, getKey, importKey, saveKey } from './vault'
+import { encryptedChats, forgetKey, getKey, importKey, saveKey } from './vault'
 import type { Progress, Result, Settings } from '../shared'
 
 // The floating controls need little compositing. Allow opting into hardware
@@ -26,6 +28,7 @@ const resources = process.argv.includes('--bench-resources')
 const gatewayImport = process.argv.includes('--import-gateway-key')
 const keyImport = gatewayImport || process.argv.includes('--import-key')
 const engine = new Glide()
+const archive = new Archive(encryptedChats)
 let stream: Transcription | undefined
 let generation = 0
 let clip: AbortController | undefined
@@ -101,12 +104,22 @@ async function start(input: unknown): Promise<Result> {
   const timeout = setTimeout(haltAll, 5 * 60_000)
   let driving = false
   let cursor = screen.getCursorScreenPoint()
+  let result: Result
+  const parsed = request.safeParse(input)
+  let model: Progress['engine']
+  let cost = new Meter().total()
   try {
     clearMarker()
-    return await engine.run(input, controller.signal, {
+    result = await engine.run(input, controller.signal, {
       key: () => getKey(),
       gateway: () => getKey(true),
-      progress,
+      progress(event) {
+        if (event.engine) model = event.engine
+        progress(event)
+      },
+      cost(value) {
+        cost = value
+      },
       point: showMarker,
       observe: observeWindow,
       beforeInput(bounds) {
@@ -141,6 +154,12 @@ async function start(input: unknown): Promise<Result> {
     clearInterval(watch)
     running = undefined
   }
+  if (parsed.success) {
+    const { task, followUp } = parsed.data
+    const { message, status, ms } = result
+    result.chat = await archive.record(followUp, { task, message, status, ms, at: started, model, cost })
+  }
+  return result
 }
 
 function cancelSpeech() {
@@ -214,6 +233,7 @@ function setupIpc() {
   ipcMain.on('live-close', mute)
   ipcMain.on('clear-marker', clearMarker)
   ipcMain.on('clear', () => {
+    archive.clearActive()
     engine.clear()
     clearMarker()
   })
@@ -234,8 +254,17 @@ function setupIpc() {
       return false
     }
   })
+  let lastRun: Promise<Result> | undefined
+  ipcMain.handle('history', async () => {
+    await lastRun?.catch(() => {})
+    return archive.read()
+  })
+  ipcMain.handle(
+    'delete-chat',
+    (_, id) => !running && typeof id === 'string' && id.length === 36 && archive.remove(id),
+  )
   ipcMain.handle('desktop', () => desktopStatus())
-  ipcMain.handle('start', (_, input) => start(input))
+  ipcMain.handle('start', (_, input) => (lastRun = start(input)))
   ipcMain.handle('speech', (_, samples, language) => transcribe(samples, languageOf(language)))
   ipcMain.on('cancelSpeech', cancelSpeech)
   ipcMain.on('stop', stop)

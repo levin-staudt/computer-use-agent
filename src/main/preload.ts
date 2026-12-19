@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { Bridge } from '../shared'
 
 const bridge: Bridge = {
+  history: () => ipcRenderer.invoke('history'),
+  deleteChat: (id) => ipcRenderer.invoke('delete-chat', id),
   settings: () => ipcRenderer.invoke('settings'),
   key: (value, gateway) => ipcRenderer.invoke('key', value, gateway),
   clear: () => ipcRenderer.send('clear'),

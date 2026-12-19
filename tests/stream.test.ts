@@ -205,3 +205,20 @@ for (const scroll of [false, true]) {
     assert.deepEqual(sequence, ['action', name, 'generation done', 'snapshot', 'complete'])
   })
 }
+
+test('the final SSE event reports cached input and billed output once', async () => {
+  const calls: unknown[] = []
+  const usage = { prompt_tokens: 120, completion_tokens: 20, prompt_cache_hit_tokens: 75 }
+  const frame = JSON.stringify({ usage, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })
+  await runAgent({
+    task: 'Wie viel ist zwei plus zwei?',
+    key: 'offline',
+    tools: [],
+    signal: AbortSignal.timeout(2000),
+    emit: () => {},
+    approve: async () => false,
+    onInference: (sample) => calls.push(sample.usage),
+    transport: async () => sse(event({ content: 'ANTWORT: Vier.' }) + 'data: ' + frame + '\n\n', false),
+  })
+  assert.deepEqual(calls, [{ prompt: 120, cached: 75, completion: 20 }])
+})

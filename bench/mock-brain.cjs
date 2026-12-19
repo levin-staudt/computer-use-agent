@@ -7,9 +7,14 @@ globalThis.fetch = async (url, init) => {
     const { model, questions } = JSON.parse(init.body)
     const name = questions[0].name
     process.send({ review: name })
-    return Response.json({ model, answers: [{ type: 'predicate', name, probability: 1 }] })
+    return Response.json({
+      model,
+      provider_metadata: { gateway: { cost: '0.0000096' } },
+      answers: [{ type: 'predicate', name, probability: 1 }],
+    })
   }
   assert.equal(url, 'https://api.deepseek.com/chat/completions')
+  const usage = { prompt_tokens: 1000, prompt_cache_hit_tokens: 400, completion_tokens: 100 }
   const { messages, model, thinking, reasoning_effort } = JSON.parse(init.body)
   assert.equal(model, 'deepseek-v4-pro')
   assert.equal(thinking.type, 'enabled')
@@ -30,12 +35,14 @@ globalThis.fetch = async (url, init) => {
         },
       ],
     }
-    return Response.json({ choices: [{ message, finish_reason: 'tool_calls' }] })
+    return Response.json({ usage, choices: [{ message, finish_reason: 'tool_calls' }] })
   }
-  if (hold)
+  if (hold) {
+    process.send({ waiting: true })
     return new Promise((_, reject) =>
       init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true }),
     )
+  }
   const ref = data.match(/^\["(@[^"]+:e\d+)","button","Test bestätigen"/m)?.[1]
   assert.ok(data.includes(name), data)
   const message = data.includes('Bestätigt')
@@ -49,5 +56,8 @@ globalThis.fetch = async (url, init) => {
           },
         ],
       }
-  return Response.json({ choices: [{ message, finish_reason: message.content ? 'stop' : 'tool_calls' }] })
+  return Response.json({
+    usage,
+    choices: [{ message, finish_reason: message.content ? 'stop' : 'tool_calls' }],
+  })
 }

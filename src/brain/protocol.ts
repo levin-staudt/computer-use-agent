@@ -13,6 +13,7 @@ const envelope = z.strictObject({
     'computer.input.nack',
     'computer.input.cancel',
     'task.progress',
+    'task.cost',
     'task.done',
     'task.error',
   ]),

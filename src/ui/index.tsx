@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   AudioLines,
+  History,
   MousePointer2,
   ScanEye,
   EyeOff,
@@ -27,6 +28,7 @@ import {
 import '@fontsource-variable/geist/index.css'
 import { localize, type Language } from '../i18n'
 import './style.css'
+import { ChatHistory, costLabel } from './history'
 import { usePush } from './push'
 import { useLive } from './live'
 import { Turns, voiceCommand } from './turns'
@@ -67,7 +69,8 @@ function App() {
     document.documentElement.lang = language
     localStorage.setItem('glide.language', language)
   }, [language])
-  const [panel, open] = useState<'home' | 'config'>('home')
+  const [panel, open] = useState<'home' | 'config' | 'history'>('home')
+  const [selected, select] = useState<string>()
   const [key, setKey] = useState('')
   const [gatewayInput, enterGateway] = useState('')
   const [mode, setMode] = useState<'guide' | 'drive'>('drive')
@@ -172,7 +175,8 @@ function App() {
   const mac = settings?.platform === 'darwin'
   const shortcut = mac ? '⌘ ⇧ ' : t('Strg ⇧ ', 'Ctrl ⇧ ')
   const action = entries.at(-1)
-  function change(panel: 'home' | 'config') {
+  function change(panel: 'home' | 'config' | 'history') {
+    select(undefined)
     open(panel)
     setOptions(false)
     setChoosing(false)
@@ -227,6 +231,7 @@ function App() {
       if (running || audioActive) halt()
       else if (choosing) setChoosing(false)
       else if (options) setOptions(false)
+      else if (panel === 'history' && selected) select(undefined)
       else if (panel !== 'home') change('home')
       else api.hide()
     }
@@ -325,6 +330,8 @@ function App() {
   const hasSession = running || !!result
   const compact = running && !expanded
   const buttonTitle = t('Einstellungen', 'Settings')
+  const historyTitle = t('Chatverlauf', 'Chat history')
+  const back = () => (panel === 'history' && selected ? select(undefined) : change('home'))
   const logTitle = t('Protokoll', 'Activity')
   const placeholder = running
     ? t('Auftrag korrigieren …', 'Correct the task…')
@@ -424,10 +431,10 @@ function App() {
           </>
         ) : (
           <>
-            <button data-action="back" title={t('Zurück', 'Back')} onClick={() => change('home')}>
+            <button data-action="back" title={t('Zurück', 'Back')} onClick={back}>
               <ArrowLeft />
             </button>
-            <strong>{buttonTitle}</strong>
+            <strong>{panel === 'history' ? historyTitle : buttonTitle}</strong>
           </>
         )}
         <div className="grow" />
@@ -439,6 +446,11 @@ function App() {
           </button>
         ) : (
           <>
+            {panel === 'home' && (
+              <button data-action="history" title={historyTitle} onClick={() => change('history')}>
+                <History />
+              </button>
+            )}
             {panel === 'home' && (
               <button data-action="settings" title={buttonTitle} onClick={() => change('config')}>
                 <Settings />
@@ -453,7 +465,19 @@ function App() {
           </>
         )}
       </header>
-      {panel === 'config' ? (
+      {panel === 'history' ? (
+        <ChatHistory
+          language={language}
+          selected={selected}
+          select={select}
+          removed={() => {
+            if (last) {
+              reset()
+              edit(task)
+            }
+          }}
+        />
+      ) : panel === 'config' ? (
         <section className="settings">
           <div className="row language setting">
             <Globe2 />
@@ -569,6 +593,18 @@ function App() {
                         : t('Nicht abgeschlossen', 'Incomplete')}
                 </strong>
                 <div className="grow" />
+                {result?.chat && (
+                  <button
+                    className="chatCost"
+                    title={t('Chatkosten in USD', 'Chat cost in USD')}
+                    onClick={() => {
+                      change('history')
+                      select(result.chat?.id)
+                    }}
+                  >
+                    {costLabel(result.chat.cost, language)}
+                  </button>
+                )}
                 {result && <small>{seconds(result.ms)}</small>}
                 <button
                   className="logToggle"

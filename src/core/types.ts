@@ -27,6 +27,7 @@ export interface AgentOptions {
   language?: Language
   transport?: typeof fetch
   onInvalidRequest?: () => void
+  onInferenceStart?: () => void
   onInference?: (sample: InferenceSample) => void
   retryDelayMs?: number
   history?: { task: string; result: string }[]

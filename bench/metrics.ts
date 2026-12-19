@@ -1,12 +1,7 @@
 import type { Trial } from './runner'
 import type { DeepSeekModel } from '../src/core/types'
 
-// Off-peak USD per million tokens, peak is double. Checked 2026-12-19.
-// https://api-docs.deepseek.com/quick_start/pricing/
-const prices = {
-  'deepseek-flash': { hit: 0.003, miss: 0.15, output: 0.6 },
-  'deepseek-v4-pro': { hit: 0.022, miss: 0.66, output: 1.98 },
-}
+import { prices } from '../src/core/cost'
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 const ratio = (x: number, n: number) => (n ? x / n : null)

@@ -1,3 +1,5 @@
+import type { History } from './main/archive'
+import type { Cost } from './core/cost'
 import type { Language } from './i18n'
 import type { Step, DeepSeekModel, Reasoning } from './core/types'
 
@@ -24,11 +26,14 @@ export interface Request {
 }
 export type Progress = { entry: Entry; engine?: 'local' | DeepSeekModel; reasoning?: Reasoning }
 export interface Result {
+  chat?: { id: string; cost: Cost; temporary: boolean }
   status: 'done' | 'error' | 'stopped'
   message: string
   ms: number
 }
 export interface Bridge {
+  history(): Promise<History>
+  deleteChat(id: string): Promise<boolean>
   settings(): Promise<Settings>
   key(value: string, gateway?: boolean): Promise<boolean>
   desktop(): Promise<string>

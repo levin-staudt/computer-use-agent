@@ -33,6 +33,14 @@ Beim ersten Start den eigenen DeepSeek-Schlüssel in den Einstellungen eingeben.
 
 Die Kopfzeile zeigt das aktive Modell und die Denkstufe. Ein Klick öffnet den Wechsel zwischen DeepSeek V4 Pro und Flash sowie aus, niedrig, hoch oder maximal. Neue Profile verwenden Auto. Eindeutige App-Starts werden lokal ausgeführt. Auto wählt Flash für einfache Befehle und V4 Pro für komplexere Aufgaben. Bei Bildfreigabe wird Flash verwendet. Die Kopfzeile zeigt während des Laufs die tatsächliche Wahl. Glide speichert die Auswahl lokal. Im Protokoll bleibt die Auswahl des letzten Laufs sichtbar. Für die optionalen Live-Funktionen gibt es einen getrennten Vercel-AI-Gateway-Schlüssel in den Einstellungen. Alternativ unterstützt Glide `AI_GATEWAY_API_KEY` oder nach dem Build `node launch.mjs --import-gateway-key < /pfad/zur/geschützten/datei`. Schlüssel nur über sichere Eingaben übermitteln.
 
+## Chatverlauf und Kosten
+
+Über das Uhrsymbol öffnest du die letzten 100 Chats. Der Betrag neben dem Ergebnis führt direkt zum aktuellen Chat. Folgeaufträge zählen zum selben Chat, „Neuer Auftrag“ beginnt einen neuen. Frühere Chats lassen sich lesen und einzeln löschen. Glide sendet beim Öffnen keinen Verlauf an ein Modell. Für Rückfragen im aktiven Chat verwendet es weiterhin höchstens fünf vorherige Aufträge.
+
+Glide speichert pro Chat die letzten 100 Aufträge mit Antworten, Zeit, Modell, Status und Kosten sowie die Summe über alle Aufträge. Die Datei `chats-v1.enc` liegt im lokalen App-Profil und ist über Electron safeStorage verschlüsselt. Ohne sicheren Schlüsselspeicher bleiben neue Nachrichten nur im Arbeitsspeicher. Aufgaben und Antworten können persönliche Informationen enthalten. Rohaufnahmen, Fensterbilder, Werkzeugprotokolle und API-Schlüssel werden nicht als eigene Daten im Verlauf gespeichert. Vor dem Update abgeschlossene Unterhaltungen lassen sich nicht rekonstruieren.
+
+Die Anzeige in USD schätzt die DeepSeek-Kosten anhand der gemeldeten Ein- und Ausgabetokens, Cache-Treffer und [Tarife](https://api-docs.deepseek.com/quick_start/pricing/) bei Anfragebeginn. Die Hauptzeiten gelten werktags von 01–04 und 06–10 Uhr UTC. Chinesische Feiertage und individuelle Rabatte bleiben unberücksichtigt. Für Entscheidungen übernimmt Glide die [vom Gateway gemeldeten Kosten](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions). Spracherkennung ist ausgenommen. „≥“ bezeichnet einen unvollständigen Schätzwert, etwa nach einem Abbruch. „Unbekannt“ bedeutet, dass für den Auftrag keine verwertbare Summe vorliegt. Rein lokale Aufträge haben keine Modellkosten.
+
 ## Live und Führung
 
 - Einfach das Ziel nennen. Glide erkennt sichtbare Fenster, kann zwischen ihnen wechseln und eine Auswahl gängiger grafischer Programme starten. Die Auswahl der Startprogramme ist je Betriebssystem in [desktop.ts](src/core/desktop.ts) definiert. Andere unterstützte Apps lassen sich bedienen, wenn sie geöffnet sind.

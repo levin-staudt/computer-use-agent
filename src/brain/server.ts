@@ -2,6 +2,7 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { z } from 'zod'
 import { channel, config, limit, path } from './protocol'
 import { runAgent } from '../core/agent'
+import { Meter } from '../core/cost'
 import { reviewer } from '../core/decisions'
 import type { Tool, ToolResult } from '../core/types'
 
@@ -53,7 +54,8 @@ process.once('message', (raw) => {
       sequence = 0
     let frame: string | undefined
     let pending:
-      { request: number; resolve: (value: ToolResult) => void; reject: (error: Error) => void } | undefined
+      | { request: number; resolve: (value: ToolResult) => void; reject: (error: Error) => void }
+      | undefined
     const proxy = (descriptor: z.infer<typeof config>['tools'][number]): Tool => ({
       ...descriptor,
       approval: descriptor.name === 'desktop_screenshot' ? () => 'Fensterbild' : undefined,
@@ -90,12 +92,21 @@ process.once('message', (raw) => {
           if (options.platform !== process.platform) return shutdown()
           started = true
           socket.send(wire.encode('session.created', {}))
+          let startedAt = 0
+          const meter = new Meter((cost) => {
+            if (socket.readyState === WebSocket.OPEN) socket.send(wire.encode('task.cost', cost))
+          })
           void runAgent({
+            onInferenceStart() {
+              startedAt = Date.now()
+              meter.begin()
+            },
+            onInference: ({ usage }) => meter.inference(options.model, usage, startedAt),
             ...options,
             key,
             signal,
             tools: options.tools.map(proxy),
-            review: gateway ? reviewer(gateway, options.task, signal) : undefined,
+            review: gateway ? reviewer(gateway, options.task, signal, meter) : undefined,
             approve: async () => true,
             emit: (progress) => socket.send(wire.encode('task.progress', progress)),
             takeFrame() {

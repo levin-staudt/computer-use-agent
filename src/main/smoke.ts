@@ -28,6 +28,11 @@ export async function checkInterface(win: BrowserWindow) {
       for(const button of document.querySelectorAll('.controls button')){
         if(button.scrollWidth>button.clientWidth+1) throw Error('Clipped control '+button.textContent)
       }
+      await click('[data-action=history]')
+      for(let i=0;i<24 && !get('.archive');i++) await wait()
+      await fit()
+      if (!get('.archive') || get('header strong').textContent!==(lang==='de'?'Chatverlauf':'Chat history')) throw Error('History locale')
+      await click('[data-action=back]')
       await click('[data-mode=guide]')
       if(get('.modes [aria-pressed=true]').dataset.mode!=='guide') throw Error('Guide mode')
       await click('[data-mode=drive]')

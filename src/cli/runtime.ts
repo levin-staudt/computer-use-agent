@@ -7,7 +7,7 @@ import type { Language } from '../i18n'
 import type { Progress, Result } from '../shared'
 import { instantOpen, instantTarget, route } from './routing'
 
-const request = z.strictObject({
+export const request = z.strictObject({
   language: z.enum(['de', 'en']).default('de'),
   task: z.string().trim().min(1).max(4000),
   model: z.enum(['auto', 'deepseek-v4-pro', 'deepseek-flash']),
@@ -18,6 +18,7 @@ const request = z.strictObject({
 })
 
 interface Host {
+  cost?(cost: import('../core/cost').Cost): void
   gateway?(): Promise<string>
   key(): Promise<string>
   progress(event: Progress): void
@@ -109,6 +110,7 @@ export class Glide {
         signal.throwIfAborted()
         if (!key) throw Error('DeepSeek-API-Schlüssel fehlt.')
         message = await plan({
+          cost: host.cost,
           key,
           gateway,
           vision,

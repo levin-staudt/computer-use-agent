@@ -18,7 +18,8 @@ if (!process.versions.electron) {
     delete env.ELECTRON_RUN_AS_NODE
     env.AI_GATEWAY_API_KEY = 'offline-only-clip'
     env.DEEPSEEK_API_KEY = 'offline-only-interaction'
-    const result = spawnSync(electron, [__filename, '--user-data-dir=' + profile], {
+    // The disposable desktop has no unlocked keyring. Exercise the memory-only fallback.
+    const result = spawnSync(electron, [__filename, '--password-store=basic', '--user-data-dir=' + profile], {
       env,
       stdio: 'inherit',
       timeout: 60000,
@@ -54,6 +55,7 @@ const wait = async (check, label) => {
   throw Error('Timed out waiting for ' + label)
 }
 let hold = false
+let waiting = false
 const reviews = []
 // Keep HTTP stubs in the isolated process. No test hooks in production.
 const cp = require('node:child_process')
@@ -66,6 +68,7 @@ cp.fork = (file, args, options) => {
     env: { ...options.env, FIXTURE_NAME: name, FIXTURE_HOLD: String(hold) },
   })
   child.on('message', (data) => {
+    if (data.waiting) waiting = true
     if (data.review) reviews.push(data.review)
   })
   return child
@@ -192,6 +195,7 @@ async function test(win) {
     const b = win.getBounds()
     return b.x !== home.x || b.y !== home.y
   }, 'cursor clearance')
+  await wait(() => waiting, 'pending inference')
   await snap('running')
   await stopped()
   await wait(() => win.getBounds().x === home.x && win.getBounds().y === home.y, 'position restore')
@@ -209,6 +213,31 @@ async function test(win) {
   assert.equal(output.split('confirmed').length, 2)
   assert.deepEqual(reviews, ['action', 'complete'])
   await snap('result')
+  const history = await run('window.glide.history()')
+  assert.equal(history.temporary, true)
+  assert.equal(history.chats.length, 3)
+  const chat = history.chats[0]
+  assert.equal(chat.cost.calls, 3)
+  assert.equal(chat.cost.reviews, 2)
+  assert.equal(chat.cost.missing, 0)
+  assert.equal(chat.cost.tokens, 3300)
+  assert.ok(chat.cost.usd > 0.0018 && chat.cost.usd < 0.0037)
+  assert.ok(history.chats[2].cost.missing > 0)
+  assert.equal(history.chats[2].turns[0].status, 'stopped')
+  await click('.chatCost')
+  await wait(() => run('!!document.querySelector(".receipt")'), 'cost receipt')
+  assert.ok(await run('document.querySelector(".chatTurn").innerText.includes("The button confirmed")'))
+  await snap('chat')
+  await click('[data-action=back]')
+  assert.equal(await run('document.querySelectorAll(".chatRow").length'), 3)
+  await snap('history')
+  await click('.chatRow')
+  await click('.removeChat button:last-child')
+  await click('.removeChat button:last-child')
+  assert.equal(await run('document.querySelectorAll(".chatRow").length'), 2)
+  await click('[data-action=back]')
+  assert.ok(await run('!document.querySelector(".activity") && !!document.querySelector("textarea")'))
+  console.log('History, cost totals, interrupted tasks and deletion passed.')
   console.log('Model selector, Escape, mouse takeover and foreground click without approval passed.')
 }
 app.once('browser-window-created', (_, win) => {

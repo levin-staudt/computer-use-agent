@@ -561,3 +561,119 @@ input[type='checkbox'] {
   color: var(--brand);
   white-space: nowrap;
 }
+
+.archive {
+  max-height: min(458px, calc(var(--height) - 74px));
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #d6d6dd transparent;
+  padding: 5px 8px;
+}
+.archive small,
+.archive-note,
+.emptyChats {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 430;
+}
+.archive-note {
+  padding: 9px;
+  margin: 0;
+}
+.archive .caution,
+.removeChat button:last-child {
+  color: var(--danger);
+}
+.emptyChats {
+  padding: 24px 12px;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.emptyChats svg {
+  color: var(--brand);
+  width: 21px;
+  height: 21px;
+  margin-bottom: 4px;
+}
+.emptyChats strong,
+.chatTitle strong {
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--ink);
+}
+.chatRow {
+  padding: 10px 8px;
+  width: 100%;
+  gap: 9px;
+}
+.chatTitle {
+  text-align: left;
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+.chatTitle > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chatRow svg {
+  color: var(--muted);
+  width: 13px;
+}
+.price {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--text);
+}
+.receipt {
+  display: grid;
+  gap: 3px;
+  margin: 4px 1px 0;
+  border-radius: 9px;
+  background: var(--wash);
+  padding: 10px;
+}
+.receipt .price,
+.chatCost {
+  color: #5146ce;
+}
+.receipt .price {
+  font-size: 15px;
+  font-weight: 620;
+}
+.chatTurn {
+  padding: 13px 9px;
+}
+.chatTurn .row {
+  gap: 8px;
+}
+.chatTurn + .chatTurn,
+.removeChat {
+  border-top: 1px solid var(--line);
+}
+.chatTurn p {
+  margin: 5px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  line-height: 1.55;
+}
+.chatTurn .userText {
+  margin: 6px 0 13px;
+  padding-left: 10px;
+  border-left: 2px solid var(--brand);
+  color: var(--text);
+}
+.removeChat {
+  padding: 7px 2px 2px;
+}
+.chatCost {
+  padding: 0 4px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
