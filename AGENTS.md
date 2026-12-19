@@ -20,11 +20,12 @@ in Boat.** Local editing, Git and the Boat client are fine. Never commandeer the
 ## Code map
 
 - `src/cli/runtime.ts` owns the command lifecycle for both front ends. Keep Electron, speech models and credentials out of the CLI bundle. Check `npm run build:cli` and `node release/cli/glide.cjs --help` in Boat.
+- `src/brain/client.ts` owns the authenticated local session. `src/brain/server.ts` hosts planning and review in a separate process. Keep desktop authority and emergency release in the client. Check the real process boundary with `sh scripts/boat-desktop.sh npm run test:interaction` and `sh scripts/boat-desktop.sh npm run test:gestures`.
 - `src/ui` renders the floating React window, voice controls and turn interruption.
 - `src/shared.ts` defines the isolated bridge. `src/main/preload.ts` exposes it.
 - `src/main` handles windows, permissions, credentials, audio and cancellation.
 - `src/core/agent.ts` runs the model loop. `session.ts` limits capabilities. `desktop.ts`
-  is the only user-action adapter. Do not add a per-action approval or an app picker.
+  is the only user-action adapter. Its private drag backend in `pointer.ts` owns press, motion and release as one operation. Do not add a per-action approval or an app picker.
 - `bench` exercises production entry points. `tests` covers the product and benchmark logic.
 
 ## Rules for this repository

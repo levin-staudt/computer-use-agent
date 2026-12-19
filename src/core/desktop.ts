@@ -1,3 +1,4 @@
+import { dragPointer, nativePointer, type Point } from './pointer'
 import { createHash } from 'node:crypto'
 import type { taskPolicy } from './session'
 import { windowState } from './observation'
@@ -35,9 +36,7 @@ function nativeCommand() {
     resolvedNative = {
       binary: join(dir, 'bin', 'agent-desktop-' + suffix + (process.platform === 'win32' ? '.exe' : '')),
       helper:
-        process.platform === 'darwin'
-          ? join(dir, 'bin', 'agent-desktop-macos-helper-' + suffix)
-          : undefined,
+        process.platform === 'darwin' ? join(dir, 'bin', 'agent-desktop-macos-helper-' + suffix) : undefined,
     }
   }
   const env: NodeJS.ProcessEnv = {}
@@ -700,6 +699,160 @@ function createDesktopTools(
       },
     },
   ]
+  if (!guide) {
+    const axis = z.number().int().min(0).max(999)
+    const xy = z.strictObject({ x: axis, y: axis })
+    const frame = z.string().regex(/^[a-f0-9]{20}$/)
+    const target = z.string().trim().min(1).max(80)
+    const duration = z.number().int().min(150).max(2000).default(450)
+    const delta = z.number().int().min(-24).max(24).default(0)
+    const distance = { deltaX: delta, deltaY: delta }
+    const wheel = z
+      .union([
+        z.strictObject({ ref, ...distance }),
+        z.strictObject({ frame, target, x: axis, y: axis, ...distance }),
+      ])
+      .refine((a) => a.deltaX !== 0 || a.deltaY !== 0)
+    const drag = z.strictObject({ from: ref, to: ref, duration }).refine((a) => a.from !== a.to)
+    const visualDrag = z.strictObject({ frame, target, from: xy, to: xy, duration })
+    const axisSchema = { type: 'integer', minimum: 0, maximum: 999 }
+    const pointSchema = parameters({ x: axisSchema, y: axisSchema }, ['x', 'y'])
+    const imageFields = { frame: { type: 'string' }, target: { type: 'string', maxLength: 80 } }
+    const time = { type: 'integer', minimum: 150, maximum: 2000, default: 450 }
+    const lines = { type: 'integer', minimum: -24, maximum: 24 }
+    const reference = { type: 'string' }
+    const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
+    const stale = () => Error('Element oder Fenster geändert. Bitte neu einlesen.')
+    async function gesture(
+      a: z.infer<typeof wheel> | z.infer<typeof drag> | z.infer<typeof visualDrag>,
+      signal: AbortSignal,
+    ) {
+      const previous = last
+      const shot = visual
+      last = undefined
+      visual = undefined
+      if (!previous || previous.protectedFocus) throw stale()
+      const expected = previous.target
+      const check = async (probe = signal) => {
+        const w = await foreground(probe)
+        if (w.title !== expected.title || !same(w.bounds, expected.bounds)) throw stale()
+      }
+      const center = async (id: string) => {
+        const control = previous.refs.get(id)
+        if (!control?.node.bounds || control.node.states.includes('disabled')) throw stale()
+        const bounds = await position(id, expected, signal)
+        if (!same(bounds, control.node.bounds)) throw stale()
+        return { x: Math.floor(bounds.x + bounds.width / 2), y: Math.floor(bounds.y + bounds.height / 2) }
+      }
+      let start: Point, end: Point
+      await check()
+      if ('frame' in a) {
+        if (
+          !shot ||
+          shot.observation !== previous ||
+          a.frame !== shot.frame ||
+          !same(shot.window.bounds, expected.bounds) ||
+          fileManager.test(normalize(app))
+        )
+          throw Error('Fensterbild ist veraltet.')
+        const { x, y, width, height } = expected.bounds
+        const pixel = (p: Point) => ({
+          x: Math.floor(x + (width * p.x) / 1000),
+          y: Math.floor(y + (height * p.y) / 1000),
+        })
+        start = pixel('from' in a ? a.from : a)
+        end = 'to' in a ? pixel(a.to) : start
+      } else if ('ref' in a) {
+        start = end = await center(a.ref)
+      } else {
+        const source = previous.refs.get(a.from)?.node
+        const dest = previous.refs.get(a.to)?.node
+        if (!source || !dest) throw stale()
+        if (fileManager.test(normalize(app))) {
+          if (
+            !source.name ||
+            !dest.name ||
+            previous.truncated ||
+            previous.selection.some((name) => name !== source.name) ||
+            /trash|papierkorb|recycle bin/i.test(dest.name)
+          )
+            throw stale()
+        }
+        start = await center(a.from)
+        end = await center(a.to)
+      }
+      const area = {
+        x: Math.min(start.x, end.x),
+        y: Math.min(start.y, end.y),
+        width: Math.abs(start.x - end.x) + 1,
+        height: Math.abs(start.y - end.y) + 1,
+      }
+      const restore = beforeInput?.(area)
+      try {
+        await check()
+        if ('frame' in a) {
+          if ((await capture(expected, signal)).frame !== a.frame) throw Error('Fensterbild ist veraltet.')
+          await check()
+        }
+        if ('duration' in a) {
+          if (same(start, end)) throw stale()
+          const pointer = await nativePointer()
+          const stop = AbortSignal.any([signal, AbortSignal.timeout(a.duration + 1500)])
+          await dragPointer(pointer, start, end, a.duration, stop, () => check(stop))
+        } else {
+          await run(
+            [
+              'mouse-wheel',
+              '--x=' + start.x,
+              '--y=' + start.y,
+              '--dx=' + a.deltaX,
+              '--dy=' + -a.deltaY,
+              '--headed',
+            ],
+            signal,
+          )
+        }
+        return done
+      } finally {
+        restore?.()
+      }
+    }
+    tools.push(
+      {
+        name: 'desktop_scroll',
+        description:
+          'Scroll a visible pane. Use ref OR an explicit screenshot frame, target description and normalized x/y (0–999). Wheel lines: deltaY positive down, deltaX positive right. Supply at least one nonzero delta.',
+        parameters: parameters({
+          ref: reference,
+          ...imageFields,
+          x: axisSchema,
+          y: axisSchema,
+          deltaX: lines,
+          deltaY: lines,
+        }),
+        run: async (args, signal) => gesture(wheel.parse(args), signal),
+      },
+      {
+        name: 'desktop_drag',
+        description:
+          'Drag one visible element to another in this same window. Use two different current refs. Optional duration in milliseconds.',
+        parameters: parameters({ from: reference, to: reference, duration: time }, ['from', 'to']),
+        run: async (args, signal) => gesture(drag.parse(args), signal),
+      },
+      {
+        name: 'desktop_visual_drag',
+        description:
+          'Drag between two points of one explicit screenshot. Use normalized axes 0–999. Describe both targets. No file manager.',
+        parameters: parameters({ ...imageFields, from: pointSchema, to: pointSchema, duration: time }, [
+          'frame',
+          'target',
+          'from',
+          'to',
+        ]),
+        run: async (args, signal) => gesture(visualDrag.parse(args), signal),
+      },
+    )
+  }
   if (!guide)
     tools.push({
       name: 'desktop_visual_click',
@@ -1008,33 +1161,31 @@ export async function beginComputer(
   // Match the static tool schema to the platform. Each concrete adapter
   // validates the available shortcuts for its own application again.
   const template = desktopTools('the selected app', execute, guide)
-  const forwarded = template.map(
-    (item): Tool => ({
-      name: item.name,
-      description: item.description.replace(' Requires explicit permission.', ''),
-      parameters:
-        item.name === 'desktop_press'
-          ? parameters(
-              {
-                key: {
-                  type: 'string',
-                  description:
-                    'Use return, tab, shift+tab, arrows or an allowed app shortcut. Modifier: ' +
-                    (process.platform === 'darwin' ? 'cmd' : 'ctrl') +
-                    '. Browser: modifier+l/t/f, downloads ' +
-                    (process.platform === 'darwin' ? 'cmd+shift+j' : 'ctrl+j') +
-                    '. Save: modifier+s. File manager: modifier+f searches by name, return opens the selected item on Linux or Windows. Use Trash only on explicit request.',
-                },
+  const forwarded = template.map((item): Tool => ({
+    name: item.name,
+    description: item.description.replace(' Requires explicit permission.', ''),
+    parameters:
+      item.name === 'desktop_press'
+        ? parameters(
+            {
+              key: {
+                type: 'string',
+                description:
+                  'Use return, tab, shift+tab, arrows or an allowed app shortcut. Modifier: ' +
+                  (process.platform === 'darwin' ? 'cmd' : 'ctrl') +
+                  '. Browser: modifier+l/t/f, downloads ' +
+                  (process.platform === 'darwin' ? 'cmd+shift+j' : 'ctrl+j') +
+                  '. Save: modifier+s. File manager: modifier+f searches by name, return opens the selected item on Linux or Windows. Use Trash only on explicit request.',
               },
-              ['key'],
-            )
-          : item.parameters,
-      async run(args, stop) {
-        return tool(item.name).run(args, stop)
-      },
-      // Frame capture is only exposed when the operator enabled vision.
-      ...(item.name === 'desktop_screenshot' ? { approval: () => 'Fensterbild' } : {}),
-    }),
-  )
+            },
+            ['key'],
+          )
+        : item.parameters,
+    async run(args, stop) {
+      return tool(item.name).run(args, stop)
+    },
+    // Frame capture is only exposed when the operator enabled vision.
+    ...(item.name === 'desktop_screenshot' ? { approval: () => 'Fensterbild' } : {}),
+  }))
   return { tools: [...route, ...forwarded], close }
 }

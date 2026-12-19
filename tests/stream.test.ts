@@ -135,67 +135,73 @@ test('a complete window command starts before generation ends and cannot be repl
   }
 })
 
-test('reviewed AX clicks may run before stream end, followed by one fresh verification', async () => {
-  let end!: () => void
-  const sequence: string[] = []
-  const start = event({
-    tool_calls: [
-      {
-        index: 0,
-        id: 'a',
-        type: 'function',
-        function: { name: 'desktop_click', arguments: '{"ref":"@abc:e1"}' },
-      },
-    ],
-  })
-  let requests = 0
-  await runAgent({
-    key: 'synthetic-key',
-    signal: AbortSignal.timeout(2000),
-    task: 'Bestätige den Test.',
-    initialWindow: 'Test button',
-    emit: () => {},
-    approve: async () => false,
-    review: async (kind) => {
-      sequence.push(kind)
-      return true
-    },
-    tools: [
-      {
-        name: 'desktop_click',
-        parameters: {},
-        description: 'Click',
-        run: async () => {
-          sequence.push('click')
-          end()
-          return { text: 'sent' }
-        },
-      },
-      {
-        name: 'desktop_snapshot',
-        parameters: {},
-        description: 'Check',
-        run: async () => {
-          sequence.push('snapshot')
-          return { observed: true, text: 'Confirmed' }
-        },
-      },
-    ],
-    transport: async () => {
-      if (++requests > 1) return sse(event({ content: 'OK' }, 'stop'))
-      return new Response(
-        new ReadableStream({
-          start(c) {
-            end = () => {
-              sequence.push('generation done')
-              c.enqueue(new TextEncoder().encode(event({}, 'tool_calls')))
-            }
-            c.enqueue(new TextEncoder().encode(start))
+for (const scroll of [false, true]) {
+  const name = scroll ? 'desktop_scroll' : 'desktop_click'
+  test(name + ' may run after review before stream end with one fresh verification', async () => {
+    let end!: () => void
+    const sequence: string[] = []
+    const start = event({
+      tool_calls: [
+        {
+          index: 0,
+          id: 'a',
+          type: 'function',
+          function: {
+            name,
+            arguments: JSON.stringify(scroll ? { ref: '@abc:e1', deltaY: 3 } : { ref: '@abc:e1' }),
           },
-        }),
-        { headers: { 'content-type': 'text/event-stream' } },
-      )
-    },
+        },
+      ],
+    })
+    let requests = 0
+    await runAgent({
+      key: 'synthetic-key',
+      signal: AbortSignal.timeout(2000),
+      task: scroll ? 'Wie geht der Artikel weiter?' : 'Bestätige den Test.',
+      initialWindow: 'Test button',
+      emit: () => {},
+      approve: async () => false,
+      review: async (kind) => {
+        sequence.push(kind)
+        return true
+      },
+      tools: [
+        {
+          name,
+          parameters: {},
+          description: name,
+          run: async () => {
+            sequence.push(name)
+            end()
+            return { text: 'sent' }
+          },
+        },
+        {
+          name: 'desktop_snapshot',
+          parameters: {},
+          description: 'Check',
+          run: async () => {
+            sequence.push('snapshot')
+            return { observed: true, text: 'Confirmed' }
+          },
+        },
+      ],
+      transport: async () => {
+        if (++requests > 1) return sse(event({ content: 'OK' }, 'stop'))
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              end = () => {
+                sequence.push('generation done')
+                c.enqueue(new TextEncoder().encode(event({}, 'tool_calls')))
+              }
+              c.enqueue(new TextEncoder().encode(start))
+            },
+          }),
+          { headers: { 'content-type': 'text/event-stream' } },
+        )
+      },
+    })
+    assert.deepEqual(sequence, ['action', name, 'generation done', 'snapshot', 'complete'])
   })
-  assert.deepEqual(sequence, ['action', 'click', 'generation done', 'snapshot', 'complete'])
-})
+}

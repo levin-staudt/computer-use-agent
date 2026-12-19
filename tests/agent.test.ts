@@ -342,3 +342,35 @@ test('the verifier sees observed state independently of the planner claim', asyn
   assert.match(seen[0], /complete.*Download fehlgeschlagen/)
   assert.doesNotMatch(seen[0], /Fertig/)
 })
+
+test('wheel and drag require independent review and a new observation before completing', async (t) => {
+  for (const name of ['desktop_scroll', 'desktop_drag']) {
+    const { options } = setup(t, [
+      [
+        call(
+          name,
+          name === 'desktop_scroll' ? { ref: '@abc:e1', deltaY: 3 } : { from: '@abc:e1', to: '@abc:e2' },
+        ),
+      ],
+      'Fertig',
+    ])
+    const log: string[] = []
+    options.review = async (kind) => {
+      log.push(kind)
+      return true
+    }
+    options.tools = [
+      tool(name, async () => {
+        log.push('input')
+        return { text: 'sent' }
+      }),
+      tool('desktop_snapshot', async () => {
+        log.push('scan')
+        return { text: 'Aktualisiert', observed: true }
+      }),
+    ]
+    assert.equal(await runAgent(options), 'Fertig')
+    assert.deepEqual(log, ['action', 'input', 'scan', 'complete'])
+    t.mock.restoreAll()
+  }
+})

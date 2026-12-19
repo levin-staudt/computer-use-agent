@@ -1,6 +1,7 @@
 import { build } from 'esbuild'
 await build({
   entryPoints: [
+    { in: 'src/brain/server.ts', out: 'brain' },
     'src/main/main.ts',
     'src/main/preload.ts',
     'src/main/speech.ts',

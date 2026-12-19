@@ -39,11 +39,29 @@ const labels: Record<string, string> = {
   desktop_point: 'Element markieren',
   desktop_snapshot: 'Fenster auslesen',
   desktop_screenshot: 'Fensterbild auswerten',
+  desktop_scroll: 'Bereich scrollen',
+  desktop_drag: 'Element verschieben',
+  desktop_visual_drag: 'Bildziel verschieben',
   desktop_visual_click: 'Bildziel anklicken',
   desktop_click: 'Element anklicken',
   desktop_type: 'Text eingeben',
   desktop_press: 'Taste drücken',
 }
+
+const currentRef = z.string().regex(/^@[a-zA-Z0-9_-]{3,64}:e[1-9]\d{0,9}$/)
+const wheelLines = z.int().min(-24).max(24).optional()
+const earlyCommands = new Map<string, z.ZodType>([
+  ['desktop_switch', z.strictObject({ window: z.string().regex(/^w[1-9]\d*$/) })],
+  ['desktop_open', z.strictObject({ app: z.string().regex(/^[A-Za-z]+$/) })],
+  ['desktop_click', z.strictObject({ ref: currentRef })],
+  [
+    'desktop_scroll',
+    z
+      .strictObject({ ref: currentRef, deltaX: wheelLines, deltaY: wheelLines })
+      .refine((a) => !!(a.deltaX || a.deltaY)),
+  ],
+])
+const reviewedEarly = new Set(['desktop_click', 'desktop_scroll'])
 
 function instructions(guide = false, language: Language = 'de') {
   const now = new Date().toLocaleString('de-DE', { timeZoneName: 'short' })
@@ -211,6 +229,9 @@ export async function runAgent(options: AgentOptions): Promise<string> {
     messages[0].content +=
       '\nDer Nutzer nennt sein Ziel, du entscheidest über die Bedienung. Die erste Beobachtung ist eine Fensterliste. Wähle mit desktop_switch das passende Fenster. Nutze desktop_open für fehlende Apps. Bei Dialogen oder Fokuswechsel die Fensterliste aktualisieren und das passende Fenster neu wählen. Nutze pro Schritt nur ein Werkzeug. Das Öffnen eines Fensters beweist keinen weitergehenden Auftrag. Bei unklaren Zielen frage nach. Bei Fragen ohne Desktopbezug direkt antworten. Keine Passwortmanager, Terminals oder Entwicklerkonsolen verwenden. Zum Auffinden einer vorhandenen Datei genügt es, sie im Dateimanager sichtbar zu markieren. Öffnen, Bearbeiten oder erneutes Herunterladen nur auf Wunsch. Nutze die native Suche bei unbekanntem Speicherort. Bei Problemen wechsle die Strategie, statt denselben Ablauf zu wiederholen.'
   }
+  if (tools.some((t) => t.name === 'desktop_scroll'))
+    messages[0].content +=
+      '\nScrolle gezielt im gewünschten Bereich mit desktop_scroll in Mausradzeilen. Ziehe mit desktop_drag zwischen zwei aktuellen Verweisen desselben Fensters. Bei Bildgesten zuerst desktop_screenshot anfordern, frame und Koordinaten 0–999 nutzen. Eine unklare Verschiebung nie blind wiederholen. Prüfe Quelle und Ziel.'
   if (tools.some((t) => t.name === 'desktop_visual_click'))
     messages[0].content +=
       '\nBildklicks nur ohne passenden Elementverweis. Vor jedem Bildklick desktop_screenshot aufrufen. Ausschließlich die zurückgegebene frame-ID und die dazugehörigen Bildkoordinaten verwenden. Keine IDs erfinden.'
@@ -240,6 +261,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
             i === 0 ||
             line.startsWith('Window title:') ||
             line.includes('"focused"') ||
+            [args.from, args.to].some((id) => typeof id === 'string' && line.startsWith('["' + id + '"')) ||
             (typeof args.ref === 'string' && line.startsWith('["' + args.ref + '"')),
         )
         .slice(0, 5)
@@ -288,7 +310,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
       const result = options.review('complete', evidence.join('\n---\n'), stopSignal)
       check = { stop, result: result.catch(() => false) }
     }
-    // Start window commands and independently reviewed AX clicks during generation.
+    // Start window commands and independently reviewed AX clicks or wheel input during generation.
     // Never dispatch edits from partial arguments or retry an already started effect.
     const earlyStop = new AbortController()
     let early: { id: string; result: Promise<{ value: ToolResult } | { error: unknown }> } | undefined
@@ -298,15 +320,14 @@ export async function runAgent(options: AgentOptions): Promise<string> {
         check?.stop.abort()
         check = undefined
         const tool = registry.get(call.function.name)
+        const valid = earlyCommands.get(call.function.name)
         if (
           early ||
           !tool ||
           tool.approval ||
           calls >= (computer ? 64 : 36) ||
-          !(
-            ['desktop_switch', 'desktop_open'].includes(tool.name) ||
-            (tool.name === 'desktop_click' && options.review && !pendingDesktop && observedText)
-          )
+          !valid ||
+          (reviewedEarly.has(tool.name) && (!options.review || pendingDesktop || !observedText))
         )
           return false
         let args: Args
@@ -315,15 +336,9 @@ export async function runAgent(options: AgentOptions): Promise<string> {
         } catch {
           return false
         }
-        const valid =
-          tool.name === 'desktop_click'
-            ? z.strictObject({ ref: z.string().regex(/^@[a-zA-Z0-9_-]{3,64}:e[1-9]\d{0,9}$/) })
-            : tool.name === 'desktop_switch'
-              ? z.strictObject({ window: z.string().regex(/^w[1-9]\d*$/) })
-              : z.strictObject({ app: z.string().regex(/^[A-Za-z]+$/) })
         if (!valid.safeParse(args).success) return false
         const work = (async () => {
-          if (tool.name === 'desktop_click') await reviewInput(tool.name, args)
+          if (reviewedEarly.has(tool.name)) await reviewInput(tool.name, args)
           return perform(tool, args, { ...options, signal: AbortSignal.any([signal, earlyStop.signal]) })
         })()
         early = {
@@ -361,7 +376,8 @@ export async function runAgent(options: AgentOptions): Promise<string> {
       if (confirmed && result && options.review && !options.guide) {
         emit({ kind: 'plan', text: 'Ergebnis unabhängig prüfen' })
         confirmed =
-          evidence.length > 0 && (await (check?.result ?? options.review('complete', evidence.join('\n---\n'))))
+          evidence.length > 0 &&
+          (await (check?.result ?? options.review('complete', evidence.join('\n---\n'))))
         signal.throwIfAborted()
         if (!confirmed) emit({ kind: 'warning', text: 'Ergebnis nicht ausreichend belegt.' })
       }
@@ -396,6 +412,9 @@ export async function runAgent(options: AgentOptions): Promise<string> {
       const { name, arguments: raw } = call.function
       const tool = registry.get(name)
       const changesDesktop =
+        name === 'desktop_scroll' ||
+        name === 'desktop_drag' ||
+        name === 'desktop_visual_drag' ||
         name === 'desktop_visual_click' ||
         name === 'desktop_click' ||
         name === 'desktop_type' ||
@@ -407,7 +426,9 @@ export async function runAgent(options: AgentOptions): Promise<string> {
         if (changesDesktop && pendingDesktop) throw new Error('Zuerst den Fensterzustand erneut prüfen.')
         args = z.record(z.string(), z.unknown()).parse(JSON.parse(raw))
         if (
-          name === 'desktop_visual_click' &&
+          (name === 'desktop_visual_click' ||
+            name === 'desktop_visual_drag' ||
+            (name === 'desktop_scroll' && !('ref' in args))) &&
           (!explicitFrame || args.frame !== explicitFrame || !options.review)
         )
           throw Error('Fensterbild ist veraltet.')
@@ -424,7 +445,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
 
       if (approval !== undefined) await confirm(options, approval)
       if (changesDesktop && early?.id !== call.id) await reviewInput(name, args)
-      if (early && call.id === early.id && name === 'desktop_click') {
+      if (early && call.id === early.id && reviewedEarly.has(name)) {
         const checked = await early.result
         if ('error' in checked) throw checked.error
       }

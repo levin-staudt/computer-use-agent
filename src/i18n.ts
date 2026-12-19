@@ -3,6 +3,11 @@ export type Language = 'de' | 'en'
 // The agent, desktop adapter and approval policy share canonical German messages.
 // Translate them only for display. User content and model replies are not a dictionary.
 const english: Record<string, string> = {
+  'Verbindung zur Planung unterbrochen.': 'Connection to the planner interrupted.',
+  'Bereich scrollen': 'Scroll region',
+  'Element verschieben': 'Drag element',
+  'Bildziel verschieben': 'Drag visual target',
+  'Maussteuerung nicht verfügbar.': 'Mouse control unavailable.',
   'Bildziel anklicken': 'Click visual target',
   'Aktion prüfen': 'Review action',
   'Aktion nicht unabhängig bestätigt.': 'Action could not be independently approved.',

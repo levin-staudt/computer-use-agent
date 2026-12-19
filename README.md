@@ -1,12 +1,12 @@
 # Glide
 
-Glide ist eine Desktop-CLI mit optionaler schwebender Electron-Oberfläche. Beide verwenden dieselbe TypeScript-Laufzeit und den nativen Rust-Treiber agent-desktop 1.4.1. Unter „Einstellungen“ → „Sprache“ kannst du zwischen Deutsch und Englisch wechseln. Glide merkt sich die Auswahl für Oberfläche, Antworten, Diktat und Live-Sprache. Es gibt keinen lokalen Webserver.
+Glide ist eine Desktop-CLI mit optionaler schwebender Electron-Oberfläche. Beide verwenden dieselbe TypeScript-Laufzeit und den nativen Rust-Treiber agent-desktop 1.4.1. Unter „Einstellungen“ → „Sprache“ kannst du zwischen Deutsch und Englisch wechseln. Glide merkt sich die Auswahl für Oberfläche, Antworten, Diktat und Live-Sprache. Für Modellaufträge startet Glide einen eigenen Planungsprozess mit einer einmaligen lokalen WebSocket-Verbindung.
 
 [Performance-Verlauf nach Commit](perf/README.md) · [DeepSeek-Modellvergleich](bench/models.md) · [Benchmark-Anleitung](bench/README.md) · [PDF-Praxistest](bench/fixtures/README.md) · [Vergleich mit Skydive](agents/skydive.md)
 
 ## CLI ohne Electron
 
-Der CLI-Build erstellt ein eigenes Paket unter `release/cli/`. Nur der Build benötigt die Entwicklungsabhängigkeiten. Die Laufzeit braucht Node.js 24 und den nativen Treiber. Auf der Zielplattform mit einer grafischen Sitzung installieren.
+Der CLI-Build erstellt ein eigenes Paket unter `release/cli/`. Nur der Build benötigt die Entwicklungsabhängigkeiten. Die Laufzeit braucht Node.js 24 sowie die im Paket deklarierten Abhängigkeiten agent-desktop, ws und Koffi. Auf der Zielplattform mit einer grafischen Sitzung installieren.
 
 ```sh
 npm run build:cli
@@ -59,9 +59,26 @@ Die Kopfzeile zeigt das aktive Modell und die Denkstufe. Ein Klick öffnet den W
 - Die Kopfzeile lässt sich verschieben. Während der Ausführung weicht Glide dem Mauszeiger und dem nächsten Eingabeziel aus und kehrt am Ende zur Ausgangsposition zurück. Bei Platzmangel wird der Zielpunkt priorisiert.
 - Das Protokollsymbol öffnet die einzelnen Schritte und das Korrekturfeld.
 
+## Scrollen und Drag & Drop
+
+Im Modus **Ausführen** kann Glide einen bestimmten Bereich vertikal oder horizontal scrollen. Ein Beispiel ist „Suche auf der Webseite nach den Versandbedingungen“. Für „Verschiebe die Karte ins Archiv“ müssen Quelle und Ziel im selben aktiven Fenster sichtbar sein. Ein Drag zwischen Anwendungen und automatisches Scrollen während eines Drags sind noch nicht unterstützt.
+
+- `desktop_scroll` nutzt eine aktuelle Elementreferenz oder eine Position im explizit angeforderten Fensterbild. Pro Achse sind bis zu 24 Mausradzeilen möglich. Positive Werte gehen nach rechts und unten.
+- `desktop_drag` zieht zwischen zwei aktuellen Elementreferenzen. `desktop_visual_drag` verwendet zwei Punkte im selben geprüften Fensterbild. Die Achsen reichen von 0 bis 999. Die Dauer der Bewegung liegt zwischen 150 und 2.000 ms, standardmäßig 450 ms.
+- Bildgesten benötigen Bildfreigabe und Gateway-Prüfer. Im Dateimanager sind nur Gesten mit Elementreferenzen möglich. Bei mehreren ausgewählten Dateien, unvollständiger Ansicht oder Papierkorb als Ziel kann der Drag abgelehnt werden.
+- Die lokale Steuerung nutzt CoreGraphics auf macOS, User32 auf Windows und XTest auf Linux mit X11. Wayland wird für Drag & Drop nicht unterstützt. Der GTK-Test deckt Linux mit X11 ab.
+- Esc, der Verlust des Planungsprozesses oder eine fehlgeschlagene Fokusprüfung lösen die Maustaste am aktuellen Punkt. Die Anwendung kann das bereits als Ablegen behandeln. Ein erzwungener Abbruch des Desktop-Clients selbst oder ein Systemabsturz kann die Aufräumlogik verhindern.
+
 ## Architektur und Speicher
 
-Die App bindet [die CLI-Laufzeit](src/cli/runtime.ts) direkt ein. So braucht sie keinen weiteren Node-Prozess. Der [lokale Router](src/cli/routing.ts) verarbeitet nur vollständige, eindeutige Öffnungsaufträge. Er prüft die beobachtete App und den Fokus. Weitere Aufträge laufen über DeepSeek. Der [Stream-Leser](src/core/stream.ts) setzt Fragmente zusammen. Ein validierter erster Fensterwechsel, App-Start oder unabhängig geprüfter Accessibility-Klick darf während der laufenden Antwort beginnen. Bei einem Verbindungsabbruch wird eine bereits gestartete Aktion nie automatisch wiederholt. Koordinatenklicks und Texteingaben warten auf den abgeschlossenen Aufruf. Nach Eingaben sind vorherige Referenzen ungültig. Eine Aktion ohne sichtbare Wirkung gilt weiterhin als ungeprüft.
+Die App und das Terminal verwenden die [gemeinsame CLI-Laufzeit](src/cli/runtime.ts). Die Aufteilung folgt der [Freefall-Architektur](https://github.com/walidboulanouar/freefall#how-it-works) mit eigenem TypeScript-Protokoll. Freefalls Clients sind mit Glide nicht direkt kompatibel.
+
+1. Der [Client](src/brain/client.ts) kontrolliert Fenster, Modus, Eingabe, Not-Aus und die Freigabe von Bildern. Die Transkription bleibt beim Client. Die Planung beginnt mit dem fertigen Auftrag.
+2. Der [Planungsprozess](src/brain/server.ts) übernimmt Modellstream, Aktionsprüfung und Erfolgsprüfung. Er läuft nur während eines Modellauftrags und benötigt dabei zusätzlichen Arbeitsspeicher. Schlüssel und Sitzungstoken gelangen über die private Prozessverbindung zum Planer.
+3. Pro Auftrag verbindet sich der Client einmal mit `127.0.0.1` auf einem dynamischen Port unter `/v1/session`. Die Verbindung benötigt einen zufälligen Token. Der Server beendet das Lauschen nach dem Verbindungsaufbau. [Nachrichten](src/brain/protocol.ts) tragen eine Sitzungskennung und laufende Nummern. Geänderte Vorschaubilder gehen als binäre JPEGs an den Planer. Bei Fehlern gibt es keine automatische Wiederholung der Eingabe.
+4. Eine Aktion erhält eine Rückmeldung vom Client. Nach einer Eingabe liest Glide den Zustand neu aus. Die lokale Prüfung verhindert im Modus „Zeigen“ aktive Gesten auch dann, wenn der Planer sie anfordert.
+
+Der [lokale Router](src/cli/routing.ts) verarbeitet nur vollständige, eindeutige Öffnungsaufträge. Er prüft die beobachtete App und den Fokus. Weitere Aufträge laufen über DeepSeek. Der [Stream-Leser](src/core/stream.ts) setzt Fragmente zusammen. Ein validierter erster Fensterwechsel, App-Start oder eine unabhängig geprüfte Aktion per Accessibility (Klick oder Scrollen) darf während der laufenden Antwort beginnen. Bei einem Verbindungsabbruch wird eine bereits gestartete Aktion nie automatisch wiederholt. Koordinatenklicks und Texteingaben warten auf den abgeschlossenen Aufruf. Nach Eingaben sind vorherige Referenzen ungültig. Eine Aktion ohne sichtbare Wirkung gilt weiterhin als ungeprüft.
 
 Mit hinterlegtem Vercel-Gateway-Schlüssel bewertet [GPT-6 Luna Decisions](https://vercel.com/ai-gateway/models/openai/gpt-6-luna-decisions) geplante Eingaben und prüft am Ende die beobachteten Zustände unabhängig vom Planer. Dafür werden der Auftrag, Aktionsargumente und begrenzte Textauszüge aus den relevanten Fenstern an Vercel und OpenAI übertragen. Der Prüfer erhält keine Bilder und keine Antwort des Planers. Bei unklarer Freigabe stoppt der Auftrag, bei fehlendem Erfolgsnachweis fordert Glide eine weitere Beobachtung an. Die lokale App-Öffnung prüft Fensteridentität und Fokus ohne Modell. Ohne Gateway-Schlüssel bleiben die lokalen Schutzmaßnahmen aktiv, die zusätzliche Modellprüfung und Koordinatenklicks entfallen. Im Terminal wird dafür `AI_GATEWAY_API_KEY` verwendet.
 
@@ -86,6 +103,7 @@ Die App lädt die Gateway-Sprachmodule erst bei Bedarf. Unter Linux ist für das
 | --- | --- |
 | `npm run verify` | Typprüfung, Tests und Offline-Szenarien ohne Zugangsdaten |
 | `npm run smoke` | Electron, beide Sprachen, Navigation, Fenstergröße und isolierte IPC-Brücke |
+| `npm run test:gestures` | In Boat mit Desktop-Präfix. Prüft beide Scrollachsen, Drag über Referenzen und Bildpunkte, GTK-Datenübertragung und Loslassen bei Stopp und Prozessabbruch |
 | `npm run test:interaction` | Boat mit GTK und xdotool, ohne weitere Glide-Fenster. Prüft globalen Stopp, Ausweichen und einen sichtbaren Testklick mit simuliertem Modell |
 | `npm run bench -- --iterations 100` | Alle fünf Bereiche, inklusive separater Electron-Messung |
 | `npm run bench:offline` | Schneller lokaler Durchlauf in der VM mit simuliertem Modell und Fenster |

@@ -3,8 +3,10 @@ import { readFile, writeFile, chmod } from 'node:fs/promises'
 const pkg = JSON.parse(await readFile('package.json', 'utf8'))
 const out = 'release/cli/glide.cjs'
 await build({
-  entryPoints: ['src/cli/index.ts'],
-  outfile: out,
+  entryPoints: { glide: 'src/cli/index.ts', brain: 'src/brain/server.ts' },
+  outdir: 'release/cli',
+  outExtension: { '.js': '.cjs' },
+  external: ['koffi', 'ws'],
   platform: 'node',
   format: 'cjs',
   bundle: true,
@@ -23,7 +25,11 @@ await writeFile(
       private: true,
       bin: { glide: 'glide.cjs' },
       engines: { node: '>=24' },
-      dependencies: { 'agent-desktop': pkg.dependencies['agent-desktop'] },
+      dependencies: {
+        'agent-desktop': pkg.dependencies['agent-desktop'],
+        koffi: pkg.dependencies.koffi,
+        ws: pkg.dependencies.ws,
+      },
     },
     null,
     2,

@@ -1,6 +1,5 @@
 import { z } from 'zod'
-import { reviewer } from '../core/decisions'
-import { runAgent } from '../core/agent'
+import { plan } from '../brain/client'
 import { beginComputer, type Marker } from '../core/desktop'
 import { Conversation, permitted, taskPolicy } from '../core/session'
 import type { Step, Tool } from '../core/types'
@@ -109,21 +108,21 @@ export class Glide {
         const [key, gateway] = await Promise.all([host.key(), guide ? undefined : host.gateway?.()])
         signal.throwIfAborted()
         if (!key) throw Error('DeepSeek-API-Schlüssel fehlt.')
-        message = await runAgent({
+        message = await plan({
           key,
-          review: gateway ? reviewer(gateway, task, signal) : undefined,
+          gateway,
+          vision,
           model,
           reasoning,
           task,
           language,
-          tools: tools.filter((t) => t.name !== 'desktop_visual_click' || (gateway && vision)),
+          tools,
           signal,
           emit,
           history: turn.history,
           guide,
           initialWindow,
           takeFrame: () => frames?.take(),
-          approve: async () => true,
         })
       }
       signal.throwIfAborted()

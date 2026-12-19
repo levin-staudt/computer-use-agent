@@ -13,6 +13,9 @@ const guide = new Set([...observation, 'desktop_point'])
 const drive = new Set([
   ...observation,
   'desktop_open',
+  'desktop_scroll',
+  'desktop_drag',
+  'desktop_visual_drag',
   'desktop_visual_click',
   'desktop_click',
   'desktop_type',

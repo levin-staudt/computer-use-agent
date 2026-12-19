@@ -35,7 +35,7 @@ const fixture = {
   },
 }
 
-function fake(app = w.app_name) {
+function fake(app = w.app_name, guide = true) {
   const calls: { argv: string[]; input?: string }[] = []
   const markers: Marker[] = []
   const data = {
@@ -66,9 +66,11 @@ function fake(app = w.app_name) {
           return {}
       }
     },
-    (marker) => {
-      markers.push(marker)
-    },
+    !guide
+      ? undefined
+      : (marker) => {
+          markers.push(marker)
+        },
   )
   const tool = (name: string) => tools.find((t) => t.name === 'desktop_' + name)!
   return { calls, markers, data, tool, observe: () => tool('snapshot').run({ includeText: true }, signal) }
@@ -574,4 +576,66 @@ test('visibility and geometry overlap only after focus validation, failure cance
   calls.length = 0
   await assert.rejects(run('click', { ref }), /Vordergrund/)
   assert.deepEqual(calls, ['list-windows'])
+})
+
+test('wheel uses the chosen pane and both axes, never stale or moved controls', async () => {
+  const { calls, tool, observe, data } = fake(w.app_name, false)
+  const wheel = () => tool('scroll').run({ ref, deltaX: -3, deltaY: 6 }, signal)
+  await observe()
+  await wheel()
+  assert.deepEqual(calls.at(-1)?.argv, [
+    'mouse-wheel',
+    '--x=-326',
+    '--y=130',
+    '--dx=-3',
+    '--dy=-6',
+    '--headed',
+  ])
+  await assert.rejects(wheel())
+  await observe()
+  await assert.rejects(tool('scroll').run({ ref, deltaX: 0, deltaY: 0 }, signal))
+  await assert.rejects(tool('scroll').run({ ref, deltaY: 5000 }, signal))
+  data.bounds = { value: { ...bounds, x: -300 } }
+  await assert.rejects(wheel())
+  assert.equal(calls.filter((c) => c.argv[0] === 'mouse-wheel').length, 1)
+})
+
+test('drag refuses stale destinations, duplicate endpoints and missing foreground', async () => {
+  const { tool, observe, data } = fake(w.app_name, false)
+  const drag = (to: string) => tool('drag').run({ from: ref, to }, signal)
+  await observe()
+  await assert.rejects(drag('@old:e2'))
+  await observe()
+  await assert.rejects(drag(ref))
+  await observe()
+  data.windows[0].is_focused = false
+  await assert.rejects(drag(field))
+})
+
+test('visual wheel and visual drag reject stale images and coordinates outside the frame', async () => {
+  let data = 'iVBORw0KGgoAAAAA'
+  const commands: string[][] = []
+  const tools = desktopTools('TextEdit', async (argv) => {
+    if (argv[0] === 'list-windows') return [w]
+    if (argv[0] === 'snapshot') return fixture
+    if (argv[0] === 'screenshot') return { format: 'png', data }
+    commands.push(argv)
+    return {}
+  })
+  const run = (name: string, args: Args = {}) =>
+    tools.find((t) => t.name === 'desktop_' + name)!.run(args, signal)
+  const fresh = async () => {
+    await run('snapshot')
+    return (await run('screenshot')).text.split('frame=')[1]
+  }
+  const point = { frame: await fresh(), x: 500, y: 500, target: 'List', deltaX: 2 }
+  await assert.rejects(run('scroll', { ...point, x: -1 }))
+  await run('scroll', point)
+  assert.deepEqual(commands, [['mouse-wheel', '--x=-110', '--y=300', '--dx=2', '--dy=0', '--headed']])
+  await assert.rejects(run('scroll', point))
+  const drag = { frame: await fresh(), from: { x: 400, y: 200 }, to: { x: 750, y: 500 }, target: 'Card' }
+  await assert.rejects(run('visual_drag', { ...drag, to: { x: 1000, y: 500 } }))
+  data += 'BBBB'
+  await assert.rejects(run('visual_drag', drag), /veraltet/)
+  assert.equal(commands.length, 1)
 })

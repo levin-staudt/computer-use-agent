@@ -41,3 +41,9 @@ test('follow up preserves interrupted state and isolates contexts', () => {
   c.clear()
   assert.deepEqual(c.begin('Other', 'F', true).history, [])
 })
+
+test('only drive mode permits wheel and drag input', () => {
+  const tools = ['desktop_drag', 'desktop_visual_drag', 'desktop_scroll'].map((name) => ({ name })) as Tool[]
+  assert.deepEqual(permitted(tools, 'guide'), [])
+  assert.deepEqual(permitted(tools, 'drive'), tools)
+})
