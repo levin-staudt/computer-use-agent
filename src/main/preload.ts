@@ -6,9 +6,17 @@ const bridge: Bridge = {
   key: (value, gateway) => ipcRenderer.invoke('key', value, gateway),
   clear: () => ipcRenderer.send('clear'),
   clearMarker: () => ipcRenderer.send('clear-marker'),
-  openLive: () => ipcRenderer.invoke('live-open'),
+  openLive: (language) => ipcRenderer.invoke('live-open', language),
   audio: (samples) => ipcRenderer.send('audio', samples),
   closeLive: () => ipcRenderer.send('live-close'),
+  audioActive: (active) => ipcRenderer.send('audio-active', active),
+  onStopKey(callback) {
+    const listener = (_event: unknown, key: string) => callback(key)
+    ipcRenderer.on('stop-key', listener)
+    return () => {
+      ipcRenderer.off('stop-key', listener)
+    }
+  },
   onHalt(callback) {
     ipcRenderer.on('halt', callback)
     return () => {
@@ -30,7 +38,7 @@ const bridge: Bridge = {
   start: (request) => ipcRenderer.invoke('start', request),
   stop: () => ipcRenderer.send('stop'),
   answer: (id, yes) => ipcRenderer.send('answer', id, yes),
-  speech: (samples) => ipcRenderer.invoke('speech', samples),
+  speech: (samples, language) => ipcRenderer.invoke('speech', samples, language),
   cancelSpeech: () => ipcRenderer.send('cancelSpeech'),
   onProgress(callback) {
     const listener = (_event: unknown, update: Parameters<typeof callback>[0]) => callback(update)

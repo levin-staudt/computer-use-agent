@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Language } from '../i18n'
 
 type Handlers = { interrupt: () => void; phrase: (text: string) => void; error: (message: string) => void }
-export function useLive(handlers: Handlers) {
+export function useLive(handlers: Handlers, language: Language = 'de') {
   const current = useRef(handlers)
   current.current = handlers
   const [status, set] = useState<'off' | 'opening' | 'ready'>('off')
@@ -24,7 +25,7 @@ export function useLive(handlers: Handlers) {
       document.removeEventListener('visibilitychange', visibility)
       window.removeEventListener('pagehide', close)
     }
-  }, [])
+  }, [language])
   async function open() {
     if (session.current) return
     const controller = new AbortController()
@@ -74,7 +75,7 @@ export function useLive(handlers: Handlers) {
       if (context.state === 'suspended') await context.resume()
       signal.throwIfAborted()
       problem = 'Live-Sprache nicht verfügbar. Prüfe Gateway-Schlüssel und Guthaben.'
-      if (!(await window.glide.openLive())) throw Error()
+      if (!(await window.glide.openLive(language))) throw Error()
       signal.throwIfAborted()
       worklet = new AudioWorkletNode(context, 'glide-microphone')
       worklet.port.onmessage = (e) => {

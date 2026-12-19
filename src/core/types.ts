@@ -1,3 +1,5 @@
+import type { Language } from '../i18n'
+
 export type Args = Record<string, unknown>
 export interface ToolResult {
   text: string
@@ -16,6 +18,7 @@ export interface Step {
   text: string
 }
 export interface AgentOptions {
+  language?: Language
   transport?: typeof fetch
   onInvalidRequest?: () => void
   onInference?: (sample: InferenceSample) => void

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { setImmediate as tick } from 'node:timers/promises'
 import { STT_MODEL, Transcription } from '../src/main/transcription'
 import type { LiveEvent } from '../src/shared'
+import type { Language } from '../src/i18n'
 
 // Exercise both real SDKs. Replace only the WebSocket to keep tests offline.
-function setup(t: TestContext, start = true) {
+function setup(t: TestContext, start = true, language?: Language) {
   const credential = 'synthetic-key'
   const out: LiveEvent[] = []
   const sent: (string | Uint8Array)[] = []
@@ -31,7 +32,7 @@ function setup(t: TestContext, start = true) {
   }
   const original = globalThis.WebSocket
   Object.assign(globalThis, { WebSocket: Socket })
-  const session = new Transcription(credential, (item) => out.push(item))
+  const session = new Transcription(credential, (item) => out.push(item), language)
   t.after(() => {
     session.close()
     Object.assign(globalThis, { WebSocket: original })
@@ -46,6 +47,15 @@ function setup(t: TestContext, start = true) {
     },
   }
 }
+
+test('English listening sessions request English and leave spoken content untouched', async (t) => {
+  const ctx = setup(t, true, 'en')
+  await ctx.session.open()
+  assert.equal(JSON.parse(String(ctx.sent[0])).providerOptions.elevenlabs.languageCode, 'en')
+  ctx.socket.post({ type: 'transcript-final', text: 'Clear the marker.' })
+  await tick()
+  assert.deepEqual(ctx.out, [{ kind: 'final', text: 'Clear the marker.' }])
+})
 
 test('German Scribe stream connects only to Vercel Gateway, converts PCM16 and emits speech turns', async (t) => {
   const ctx = setup(t)

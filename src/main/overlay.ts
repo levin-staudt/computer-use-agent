@@ -1,4 +1,5 @@
 import { BrowserWindow, screen } from 'electron'
+import type { Language } from '../i18n'
 import type { Marker } from '../core/desktop'
 
 let markerWindow: BrowserWindow | undefined
@@ -13,7 +14,7 @@ export function clearMarker() {
 
 // AX exposes screen points on macOS, while Windows UIA and X11 expose pixels.
 // Convert the target centre on its own display, including negative origins.
-export async function showMarker(marker: Marker) {
+export async function showMarker(marker: Marker, language: Language = 'de') {
   if (
     process.platform === 'linux' &&
     (process.env.XDG_SESSION_TYPE === 'wayland' || process.env.WAYLAND_DISPLAY)
@@ -32,16 +33,16 @@ export async function showMarker(marker: Marker) {
   const px = dip.x - left,
     py = dip.y - top
   const text = marker.label.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  const page = `<!doctype html><html lang="de"><meta charset="utf-8">
+  const page = `<!doctype html><html lang="${language}"><meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
   <style>
     body{margin:0;overflow:hidden;font:600 14px/19px system-ui;color:white}
     i{position:absolute;left:${px}px;top:${py}px;transform:translate(-50%,-50%);width:20px;height:20px;
-      border-radius:50%;border:3px solid #495bed;box-shadow:0 0 0 2px white,0 1px 5px 2px #17244950}
-    i::before{content:'';position:absolute;inset:-8px;border-radius:50%;border:3px solid #7d89ff;animation:pulse 1.4s ease-out infinite}
-    i::after{content:'';position:absolute;left:8px;${down ? 'top' : 'bottom'}:23px;height:18px;width:4px;background:#495bed}
+      border-radius:50%;border:3px solid #635bff;box-shadow:0 0 0 2px white,0 1px 5px 2px #17244950}
+    i::before{content:'';position:absolute;inset:-8px;border-radius:50%;border:3px solid #9b92ff;animation:pulse 1.4s ease-out infinite}
+    i::after{content:'';position:absolute;left:8px;${down ? 'top' : 'bottom'}:23px;height:18px;width:4px;background:#635bff}
     div{position:absolute;${down ? 'top' : 'bottom'}:${(down ? py : h - py) + 29}px;left:10px;right:10px;box-shadow:0 2px 6px #15235450;
-      background:#26387d;border-radius:13px;border:2px solid #c8d6ff;padding:8px 11px;text-align:center;overflow-wrap:anywhere}
+      background:#19191d;border-radius:9px;border:1px solid #ffffff3b;padding:8px 11px;text-align:center;overflow-wrap:anywhere}
     span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
     @keyframes pulse{to{transform:scale(1.45);opacity:0}}
     @media(prefers-reduced-motion:reduce){i::before{animation:none;display:none}}

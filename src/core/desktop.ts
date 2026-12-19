@@ -16,6 +16,7 @@ export interface Marker {
   label: string
 }
 type Guide = (marker: Marker) => void | Promise<void>
+type BeforeInput = (bounds: Omit<Marker, 'label'>) => (() => void) | void
 
 // Invoke the native executable directly. The npm launcher may spawn a second
 // process, costing a Node startup and complicating cancellation.
@@ -244,6 +245,7 @@ function summarize(data: unknown, target: WindowInfo) {
   const refs = new Map<string, Control>()
   const selection: string[] = []
   let protectedFocus = false
+  let focusedBounds: z.infer<typeof rectangle> | undefined
   const result = z
     .object({
       app: z.string(),
@@ -272,6 +274,7 @@ function summarize(data: unknown, target: WindowInfo) {
       if (n.states.includes('focused')) protectedFocus = true
       return
     }
+    if (n.states.includes('focused') && n.bounds) focusedBounds = n.bounds
     if (
       n.states.includes('selected') &&
       /^(?:row|cell|listitem|treeitem|icon|item|tablecell|outlineitem|file)$/i.test(
@@ -310,7 +313,7 @@ function summarize(data: unknown, target: WindowInfo) {
     ...rows,
   ].join('\n')
   const state = windowState(text)
-  return { text, state, refs, target, selection, protectedFocus, truncated }
+  return { text, state, refs, target, selection, protectedFocus, focusedBounds, truncated }
 }
 
 function parameters(properties: Args, required: string[] = []) {
@@ -324,6 +327,7 @@ export function desktopTools(
   run: Invoke = invoke,
   guide?: Guide,
   returningFromApproval?: () => boolean,
+  beforeInput?: BeforeInput,
 ): Tool[] {
   const parsed = appName.safeParse(target)
   if (!parsed.success) throw new Error('Bitte einen gültigen App-Namen eingeben.')
@@ -392,6 +396,27 @@ export function desktopTools(
     return b
   }
   const done = { text: 'Eingabe gesendet. Ergebnis im neuen Fensterzustand prüfen.' }
+  // Moving the assistant aside can change focus. Check the pinned foreground
+  // window again after that move and restore the assistant on every exit.
+  async function deliver(
+    signal: AbortSignal,
+    expected: WindowInfo,
+    bounds: z.infer<typeof rectangle> | undefined,
+    argv: string[],
+    input?: string,
+  ) {
+    signal.throwIfAborted()
+    const restore = bounds && beforeInput?.(bounds)
+    try {
+      if ((await foreground(signal)).title !== expected.title)
+        throw new Error('Element oder Fenster geändert. Bitte neu einlesen.')
+      signal.throwIfAborted()
+      await run(argv, signal, input)
+      return done
+    } finally {
+      restore?.()
+    }
+  }
   function mutation(write: boolean): Tool {
     function parse(args: Args) {
       const { ref, text } = write ? typeText.parse(args) : { ...click.parse(args), text: undefined }
@@ -436,13 +461,10 @@ export function desktopTools(
         last = undefined
         const w = await foreground(signal, returningFromApproval?.())
         const live = await position(ref, w, signal)
-        if (
-          JSON.stringify(live) !== JSON.stringify(bounds) ||
-          (await foreground(signal)).title !== expected.title
-        )
+        if (JSON.stringify(live) !== JSON.stringify(bounds))
           throw new Error('Element oder Fenster geändert. Bitte neu einlesen.')
-        await run(write ? ['type', ref, '--stdin', '--headed'] : ['click', ref, '--headed'], signal, text)
-        return done
+        const argv = write ? ['type', ref, '--stdin', '--headed'] : ['click', ref, '--headed']
+        return deliver(signal, expected, live, argv, text)
       },
     }
   }
@@ -451,7 +473,6 @@ export function desktopTools(
   const trash = mac ? 'cmd+backspace' : 'delete'
   const keys = [
     'return',
-    'escape',
     'tab',
     'shift+tab',
     'up',
@@ -539,12 +560,16 @@ export function desktopTools(
           fresh.protectedFocus ||
           (key === trash && fresh.truncated) ||
           fresh.state !== previous.state ||
-          JSON.stringify(fresh.selection) !== JSON.stringify(previous.selection) ||
-          (await foreground(signal)).title !== previous.target.title
+          JSON.stringify(fresh.selection) !== JSON.stringify(previous.selection)
         )
           throw new Error('Fenster oder Auswahl geändert. Bitte neu einlesen.')
-        await run(['press', key, '--window-id', w.id, '--headed'], signal)
-        return done
+        return deliver(signal, previous.target, fresh.focusedBounds, [
+          'press',
+          key,
+          '--window-id',
+          w.id,
+          '--headed',
+        ])
       },
     },
     {
@@ -578,7 +603,7 @@ export function desktopTools(
       description:
         'Show a temporary pointer on a visible element in ' +
         app +
-        ' without clicking or changing it. Use a short German instruction.',
+        ' without clicking or changing it. Use a short instruction in the requested language.',
       parameters: parameters(
         {
           ref: { type: 'string', description: 'Current desktop_snapshot element ref' },
@@ -608,6 +633,7 @@ export async function beginDesktop(
   run: Invoke = invoke,
   guide?: Guide,
   returningFromApproval?: () => boolean,
+  beforeInput?: BeforeInput,
 ) {
   if (!appName.safeParse(target).success) throw new Error('Ungültiger App-Name.')
   const session = await run(['session', 'start', '--no-trace', '--cursor', '--name', 'Glide'], signal)
@@ -624,6 +650,7 @@ export async function beginDesktop(
       },
       guide,
       returningFromApproval,
+      beforeInput,
     ),
     async close() {
       if (ended) return

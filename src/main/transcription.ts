@@ -1,6 +1,7 @@
 import { createGateway } from '@ai-sdk/gateway'
 import { streamTranscription, type TranscriptionStreamPart } from 'ai'
 import type { LiveEvent } from '../shared'
+import type { Language } from '../i18n'
 
 export const STT_MODEL = 'elevenlabs/scribe-v2-realtime'
 const RATE = 16_000
@@ -35,6 +36,7 @@ export class Transcription {
   constructor(
     private readonly key: string,
     private readonly emit: (event: LiveEvent) => void,
+    private readonly language: Language = 'de',
   ) {}
 
   async open(): Promise<void> {
@@ -59,7 +61,7 @@ export class Transcription {
         inputAudioFormat: { type: 'audio/pcm', rate: RATE },
         providerOptions: {
           elevenlabs: {
-            languageCode: 'de',
+            languageCode: this.language,
             streaming: { commitStrategy: 'vad', vadSilenceThresholdSecs: 0.75 },
           },
         },

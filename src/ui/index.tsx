@@ -14,7 +14,9 @@ import {
   Mic,
   Minus,
   Monitor,
-  Settings2,
+  Settings,
+  SlidersHorizontal,
+  Globe2,
   Square,
   X,
   AppWindow,
@@ -23,37 +25,40 @@ import {
   Plus,
   FileText,
 } from 'lucide-react'
-import '@fontsource-variable/inter/index.css'
-import '@fontsource-variable/manrope/index.css'
+import '@fontsource-variable/geist/index.css'
+import { localize, localizeApproval, type Language } from '../i18n'
 import './style.css'
 import { useLive } from './live'
 import { Turns, voiceCommand } from './turns'
 import { useVoice } from './voice'
-import type { Settings, Entry, Result } from '../shared'
+import type { Settings as Preferences, Entry, Result } from '../shared'
 
 const api = window.glide
 const turns = new Turns(api)
 document.documentElement.style.setProperty('--height', window.screen.availHeight + 'px')
-const seconds = (ms: number) => (ms / 1000).toFixed(1).replace('.', ',') + ' s'
 function Brand() {
   return (
-    <svg viewBox="0 0 42 36" width="36" height="32" aria-hidden>
-      <defs>
-        <linearGradient id="wing" x2="0.8" y2="1">
-          <stop stopColor="#79afff" />
-          <stop offset="1" stopColor="#4545cc" />
-        </linearGradient>
-      </defs>
-      <path d="M1 14 40 2 14 21z" fill="#6299ff" />
-      <path d="m14 21 3 12L40 2z" fill="#293895" />
-      <path d="M17 33 28 24l-9-3z" fill="#6779ea" />
-      <path d="m19 21 11 8L40 2z" fill="url(#wing)" />
+    <svg className="wing" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M1 8.3 23 2l-3.1 6.2L3.3 13z" fill="#6554fa" />
+      <path d="m3.3 13 16.6-4.8-3 6.1L5.5 18z" fill="#4730c9" />
+      <path d="m5.5 18 11.4-3.7L13.4 21l-5.8 1.8z" fill="#9484ff" />
     </svg>
   )
 }
 
 function App() {
-  const [settings, configure] = useState<Settings>()
+  const [settings, configure] = useState<Preferences>()
+  const [language, setLanguage] = useState<Language>(() =>
+    localStorage.getItem('glide.language') === 'en' ? 'en' : 'de',
+  )
+  const [stopKey, setStopKey] = useState('')
+  const [options, setOptions] = useState(false)
+  const t = (de: string, en: string) => (language === 'en' ? en : de)
+  const seconds = (ms: number) => (ms / 1000).toFixed(1).replace('.', t(',', '.')) + ' s'
+  useEffect(() => {
+    document.documentElement.lang = language
+    localStorage.setItem('glide.language', language)
+  }, [language])
   const [panel, open] = useState<'home' | 'config' | 'scope'>('home')
   const [key, setKey] = useState('')
   const [gatewayInput, enterGateway] = useState('')
@@ -80,19 +85,23 @@ function App() {
   const voice = useVoice(
     (value) => edit((t) => [t.trim(), value].filter(Boolean).join(' ').slice(0, 4000)),
     warn,
+    language,
   )
-  const live = useLive({
-    interrupt: () => {
-      if (busy.current) interrupt()
+  const live = useLive(
+    {
+      interrupt: () => {
+        if (busy.current) interrupt()
+      },
+      phrase: (text) => {
+        const command = voiceCommand(text)
+        if (command === 'stop') halt()
+        else if (command === 'clear') api.clearMarker()
+        else void submit(text)
+      },
+      error: warn,
     },
-    phrase: (text) => {
-      const command = voiceCommand(text)
-      if (command === 'stop') halt()
-      else if (command === 'clear') api.clearMarker()
-      else void submit(text)
-    },
-    error: warn,
-  })
+    language,
+  )
   function interrupt() {
     turns.stop()
     busy.current = false
@@ -124,11 +133,11 @@ function App() {
     void live.open()
   }
   const mac = settings?.platform === 'darwin'
-  const modifier = mac ? '⌘' : 'Strg'
-  const shortcut = modifier + ' ⇧ '
+  const shortcut = mac ? '⌘ ⇧ ' : t('Strg ⇧ ', 'Ctrl ⇧ ')
   const action = entries.at(-1)
   function change(panel: 'home' | 'config' | 'scope') {
     open(panel)
+    setOptions(false)
     explain(false)
     enterGateway('')
     warn('')
@@ -152,11 +161,13 @@ function App() {
       if ('entry' in e) log((list) => [...list, e.entry])
       else ask(e)
     })
+    const keyChanged = api.onStopKey(setStopKey)
     const focus = api.onFocus(() => prompt.current?.focus())
     const observer = new ResizeObserver(() => api.resize(document.getElementById('root')!.offsetHeight))
     observer.observe(document.getElementById('root')!)
     return () => {
       unsubscribe()
+      keyChanged()
       focus()
       observer.disconnect()
     }
@@ -168,9 +179,9 @@ function App() {
     const field = prompt.current
     if (field) {
       field.style.height = 'auto'
-      field.style.height = Math.min(116, field.scrollHeight) + 'px'
+      field.style.height = Math.min(94, field.scrollHeight) + 'px'
     }
-  }, [task, panel, running])
+  }, [task, panel, running, language, expanded])
   useEffect(() => {
     function escape(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && panel === 'home' && !dictating) {
@@ -179,9 +190,9 @@ function App() {
         return
       }
       if (e.key !== 'Escape') return
-      if (running || live.active) halt()
+      if (running || live.active || dictating) halt()
       else if (consent) explain(false)
-      else if (voice.mode !== 'idle') voice.cancel()
+      else if (options) setOptions(false)
       else if (panel !== 'home') change('home')
       else api.hide()
     }
@@ -197,6 +208,7 @@ function App() {
       change('config')
       return
     }
+    setOptions(false)
     busy.current = true
     const followUp = !!last
     remember(text)
@@ -210,6 +222,7 @@ function App() {
     explain(false)
     const result = await turns.submit({
       task: text,
+      language,
       target,
       mode,
       auto: !!settings.gateway && auto,
@@ -246,6 +259,7 @@ function App() {
     ask(undefined)
   }
   function reset(reuse = false) {
+    setOptions(false)
     setAuto(false)
     setVision(false)
     finish(undefined)
@@ -259,317 +273,346 @@ function App() {
     requestAnimationFrame(() => prompt.current?.focus())
   }
   const dictating = voice.mode !== 'idle'
+  const audioActive = live.active || dictating
+  useEffect(() => {
+    api.audioActive(audioActive)
+    return () => api.audioActive(false)
+  }, [audioActive])
   const micLabel = {
-    idle: 'Auf Deutsch diktieren · lokales Whisper-Modell beim ersten Mal herunterladen',
-    recording: 'Diktat beenden',
-    asking: 'Mikrofon anfragen',
-    processing: 'Lokal transkribieren · beim ersten Mal Modell laden',
+    idle: t('Lokal diktieren', 'Dictate on device'),
+    recording: t('Diktat beenden', 'Finish dictation'),
+    asking: t('Mikrofon anfragen', 'Requesting microphone access'),
+    processing: t('Diktat wird lokal verarbeitet …', 'Transcribing on device…'),
   }[voice.mode]
+  const busyUI = running || audioActive
+  const quickStop = stopKey === 'unavailable' ? (settings?.halt ? shortcut + 'Esc' : '') : stopKey
+  const hasSession = running || !!result
+  const compact = running && !expanded
+  const setTarget = (app: string) => {
+    reset()
+    edit(task)
+    choose(app)
+    change('home')
+  }
+  const buttonTitle = t('Einstellungen', 'Settings')
+  const logTitle = t('Protokoll', 'Activity')
+  const placeholder = running
+    ? t('Auftrag korrigieren …', 'Correct the task…')
+    : last
+      ? t('Wie geht es weiter?', 'What’s next?')
+      : mode === 'guide'
+        ? t('Was soll ich dir zeigen?', 'What should I show you?')
+        : t('Was soll ich für dich tun?', 'What can I do for you?')
 
-  return (
-    <main>
-      <div className="sky" aria-hidden>
-        <svg viewBox="0 0 620 120" preserveAspectRatio="none">
-          <path d="M50 112Q370 -12 458 30T625 0V120Z" fill="#eff3ff" opacity=".58" />
-          <path d="M0 94C260 146 384 -30 630 45V115H0" fill="#fafbff" opacity=".5" />
-          <path
-            d="M160 73C330 -5 363 86 431 24S487 75 391 35Q318 6 260 -3"
-            fill="none"
-            stroke="#fff"
-            strokeWidth="1.6"
-            strokeDasharray="4 5"
-            opacity=".85"
-          />
-        </svg>
-      </div>
-      <header>
-        {panel === 'home' ? (
-          <div className="brand">
-            <Brand />
-            Glide
-          </div>
-        ) : (
-          <>
-            <button title="Zurück" onClick={() => change('home')}>
-              <ArrowLeft />
-            </button>
-            <strong>{panel === 'scope' ? 'Zugriff wählen' : 'Einstellungen'}</strong>
-          </>
-        )}
-        <div className="grow" />
-        {panel === 'home' && (
-          <button
-            title="Einstellungen"
-            disabled={running || dictating || live.active}
-            onClick={() => change('config')}
-          >
-            <Settings2 />
-          </button>
-        )}
-        <button
-          title="Ausblenden"
-          onClick={() => {
-            if (dictating) voice.cancel()
-            live.close()
-            api.hide()
-          }}
-        >
-          <Minus />
-        </button>
-        <button title="Glide beenden" onClick={() => api.quit()}>
-          <X />
-        </button>
-      </header>
-      {panel === 'config' ? (
-        <section className="sheet settings">
-          <strong>DeepSeek Flash</strong>
-          <p>
-            {settings?.hasKey
-              ? 'Ein API-Schlüssel ist hinterlegt.'
-              : 'Gib deinen DeepSeek-API-Schlüssel ein, um zu starten.'}{' '}
-            Aufträge und gelesene Inhalte werden an DeepSeek gesendet. Nutze nur Testdaten.
-          </p>
-          {!settings?.envKey && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (key.trim()) void store(key.trim())
-              }}
-            >
-              <input
-                autoFocus
-                type="password"
-                autoComplete="off"
-                placeholder={settings?.hasKey ? 'Neuer API-Schlüssel' : 'DeepSeek-API-Schlüssel'}
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
-              />
-              <button className="primary" disabled={!key.trim()}>
-                Speichern
-              </button>
-            </form>
+  function credential(gateway: boolean) {
+    const saved = gateway ? settings?.gateway : settings?.hasKey
+    const fixed = gateway ? settings?.gatewayEnv : settings?.envKey
+    const value = gateway ? gatewayInput : key
+    const update = gateway ? enterGateway : setKey
+    const save = gateway ? storeGateway : store
+    const name = gateway ? 'Vercel AI Gateway' : 'DeepSeek Flash'
+    return (
+      <div className="setting">
+        <div className="row">
+          <strong>{name}</strong>
+          <span className="grow" />
+          {saved && (
+            <small className="connected">
+              <i />
+              {t('Hinterlegt', 'Key saved')}
+            </small>
           )}
-          {settings?.hasKey && !settings.envKey && (
-            <button className="text" onClick={() => store('')}>
-              Schlüssel entfernen
-            </button>
-          )}
-          <hr />
-          <strong>Vercel AI Gateway</strong>
-          <p>
-            {settings?.gateway
-              ? 'Schlüssel hinterlegt.'
-              : 'Für Live-Sprache und automatische Klickprüfung wird ein Gateway-Schlüssel benötigt.'}{' '}
-            Scribe v2 Realtime transkribiert Sprache. GPT-6 Luna Decisions prüft ausgewählte Klicks.
-          </p>
-          {!settings?.gatewayEnv && (
-            <>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (gatewayInput.trim()) void storeGateway(gatewayInput.trim())
-                }}
-              >
-                <input
-                  type="password"
-                  autoComplete="off"
-                  placeholder="Vercel AI Gateway Key"
-                  value={gatewayInput}
-                  onChange={(e) => enterGateway(e.target.value)}
-                />
-                <button className="primary" disabled={!gatewayInput.trim()}>
-                  Speichern
-                </button>
-              </form>
-              {settings?.gateway && (
-                <button className="text" onClick={() => storeGateway('')}>
-                  Gateway-Schlüssel entfernen
-                </button>
+        </div>
+        <p>
+          {gateway
+            ? t(
+                'Für Live-Sprache und die Prüfung automatischer Klicks.',
+                'For live voice and automatic click review.',
+              )
+            : t(
+                'Aufträge und freigegebene Fensterinhalte gehen an DeepSeek.',
+                'DeepSeek receives tasks and shared window content.',
               )}
-            </>
-          )}
-          <hr />
-          <strong>Bedienung</strong>
-          <p>
-            {settings?.toggle ? shortcut + 'Leertaste für Glide. ' : 'Globales Einblenden nicht verfügbar. '}
-            {settings?.halt
-              ? shortcut + 'Esc stoppt den Auftrag auch in anderen Apps.'
-              : 'Zum Stoppen in Glide Esc drücken.'}
-          </p>
-          <p>
-            Das Diktat nutzt Whisper lokal. Beim ersten Mal lädt Glide das Modell von Hugging Face. Du kannst
-            den Text vor dem Senden prüfen.
-          </p>
-        </section>
-      ) : panel === 'scope' ? (
-        <section className="sheet settings">
-          <strong>Ein sichtbares App-Fenster freigeben</strong>
-          <p>
-            Öffne genau ein Fenster der App. Wähle für Dateien{' '}
-            {mac ? 'den Finder' : settings?.platform === 'win32' ? 'den Explorer' : 'deine Dateiverwaltung'}.
-            Glide holt das Fenster in den Vordergrund und sendet lesbare Inhalte an DeepSeek. Klicks, Eingaben
-            und Fensterbilder brauchen standardmäßig deine Freigabe.
-          </p>
+        </p>
+        {!fixed && (
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              reset()
-              edit(task)
-              choose(draft.trim())
-              setAuto(false)
-              setVision(false)
-              change('home')
+              if (value.trim()) void save(value.trim())
+            }}
+          >
+            <input
+              aria-label={name + t(' API-Schlüssel', ' API key')}
+              autoComplete="off"
+              type="password"
+              autoFocus={!gateway && !saved}
+              value={value}
+              placeholder={
+                saved ? t('Neuer API-Schlüssel', 'New API key') : t('API-Schlüssel eingeben', 'Enter API key')
+              }
+              onChange={(e) => update(e.target.value)}
+            />
+            {saved && !value ? (
+              <button type="button" className="remove" onClick={() => void save('')}>
+                {t('Entfernen', 'Remove')}
+              </button>
+            ) : (
+              <button className="primary" disabled={!value.trim()}>
+                {t('Speichern', 'Save')}
+              </button>
+            )}
+          </form>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <main className={compact ? 'compact' : ''}>
+      <header>
+        {panel === 'home' ? (
+          <>
+            <div className="brand">
+              <Brand />
+              Glide
+            </div>
+            <div className="rule" />
+            <button
+              className="scope"
+              disabled={busyUI}
+              title={target || t('Zugriff wählen', 'Select app access')}
+              onClick={() => change('scope')}
+            >
+              <Monitor />
+              <span>{target || t('App wählen', 'Choose app')}</span>
+              {!busyUI && <ChevronDown />}
+            </button>
+          </>
+        ) : (
+          <>
+            <button data-action="back" title={t('Zurück', 'Back')} onClick={() => change('home')}>
+              <ArrowLeft />
+            </button>
+            <strong>{panel === 'scope' ? t('App wählen', 'Choose app') : buttonTitle}</strong>
+          </>
+        )}
+        <div className="grow" />
+        {busyUI ? (
+          <button className="stop" onClick={halt}>
+            <Square fill="currentColor" />
+            {t('Stopp', 'Stop')}
+            {quickStop && <kbd>{quickStop}</kbd>}
+          </button>
+        ) : (
+          <>
+            {panel === 'home' && (
+              <button data-action="settings" title={buttonTitle} onClick={() => change('config')}>
+                <Settings />
+              </button>
+            )}
+            <button title={t('Ausblenden', 'Hide')} onClick={() => api.hide()}>
+              <Minus />
+            </button>
+            <button title={t('Glide beenden', 'Quit Glide')} onClick={() => api.quit()}>
+              <X />
+            </button>
+          </>
+        )}
+      </header>
+      {panel === 'config' ? (
+        <section className="settings">
+          <div className="row language setting">
+            <Globe2 />
+            <strong>{t('Sprache', 'Language')}</strong>
+            <div className="grow" />
+            <div className="segment">
+              {(['de', 'en'] as const).map((lang) => (
+                <button
+                  key={lang}
+                  data-lang={lang}
+                  lang={lang}
+                  aria-pressed={lang === language}
+                  onClick={() => setLanguage(lang)}
+                >
+                  {lang === 'de' ? 'Deutsch' : 'English'}
+                </button>
+              ))}
+            </div>
+          </div>
+          {credential(false)}
+          {credential(true)}
+          <div className="setting shortcuts">
+            <div className="row">
+              <strong>{t('Glide einblenden', 'Show Glide')}</strong>
+              <kbd>
+                {settings?.toggle ? shortcut + t('Leertaste', 'Space') : t('Nicht verfügbar', 'Unavailable')}
+              </kbd>
+            </div>
+            <div className="row">
+              <strong>{t('Auftrag sofort stoppen', 'Stop immediately')}</strong>
+              <kbd>Esc</kbd>
+            </div>
+            <p>
+              {t(
+                'Während eines Auftrags gilt Esc auch in anderen Apps. Ist Esc belegt, versucht Glide F8.',
+                'Esc works across apps during a task. If unavailable, Glide tries F8.',
+              )}
+            </p>
+            <p>
+              {t(
+                'Für lokales Diktat lädt Glide einmalig Whisper von Hugging Face.',
+                'On-device dictation downloads Whisper from Hugging Face on first use.',
+              )}
+            </p>
+          </div>
+        </section>
+      ) : panel === 'scope' ? (
+        <section className="settings picker">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (draft.trim()) setTarget(draft.trim())
             }}
           >
             <input
               autoFocus
-              placeholder={mac ? 'App-Name, z. B. TextEdit' : 'Name der geöffneten App'}
-              list="open-apps"
+              aria-label={t('App-Name', 'App name')}
+              placeholder={t('Geöffnete App suchen', 'Find an open app')}
               maxLength={128}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
             />
             <button className="primary" disabled={!draft.trim()}>
-              Freigeben
+              {t('Freigeben', 'Allow')}
             </button>
           </form>
-          <datalist id="open-apps">
-            {apps.map((app) => (
-              <option key={app} value={app} />
-            ))}
-          </datalist>
-          {apps.length > 0 && (
-            <div className="targets">
-              {apps
-                .filter((app) => app.toLocaleLowerCase().includes(draft.trim().toLocaleLowerCase()))
-                .map((app) => (
-                  <button key={app} className="soft" type="button" onClick={() => setDraft(app)}>
-                    {app}
-                  </button>
-                ))}
-            </div>
-          )}
-          <p>{desktop || 'Desktop-Zugriff wird geprüft …'}</p>
-          {target && <p>Aktuell freigegeben · {target}</p>}
+          <div className="targets">
+            {apps
+              .filter((app) => app.toLowerCase().includes(draft.trim().toLowerCase()))
+              .map((app) => (
+                <button key={app} type="button" aria-pressed={draft === app} onClick={() => setDraft(app)}>
+                  <AppWindow />
+                  <span>{app}</span>
+                  {draft === app && <Check />}
+                </button>
+              ))}
+          </div>
+          <p>
+            {t(
+              'Öffne genau ein Fenster der App. Glide holt es nach vorn und sendet lesbare Inhalte an DeepSeek. Klicks, Eingaben und Bilder benötigen standardmäßig deine Freigabe.',
+              'Open one window of the app. Glide brings it forward and sends readable content to DeepSeek. Clicks, typing and images require approval by default.',
+            )}
+          </p>
+          <p>{desktop ? localize(desktop, language) : t('Zugriff wird geprüft …', 'Checking access…')}</p>
           {target && (
-            <button
-              className="text"
-              onClick={() => {
-                reset()
-                edit(task)
-                choose('')
-                setAuto(false)
-                setVision(false)
-                change('home')
-              }}
-            >
-              Freigabe aufheben
+            <button className="remove" onClick={() => setTarget('')}>
+              {t('Freigabe aufheben', 'Revoke access')} · {target}
             </button>
           )}
         </section>
       ) : (
-        <>
-          <section className="sheet">
-            {(running || result) && (
-              <div className="activity">
-                <div className="task">{last}</div>
-                <div className="row status">
-                  {running ? (
-                    <LoaderCircle className="spin" />
-                  ) : result?.status === 'done' ? (
-                    <CircleCheck className="success" />
-                  ) : (
-                    <CircleAlert className="alert" />
-                  )}
-                  <strong>
-                    {running
-                      ? approval
-                        ? 'Freigabe erforderlich'
-                        : action?.text || 'Starte …'
-                      : result?.status === 'done'
-                        ? 'Abgeschlossen'
-                        : result?.status === 'stopped'
-                          ? 'Gestoppt'
-                          : 'Nicht abgeschlossen'}
-                  </strong>
-                  <div className="grow" />
-                  {running ? (
-                    <button className="danger" onClick={halt}>
-                      <Square size={13} fill="currentColor" />
-                      Stopp
-                    </button>
-                  ) : (
-                    <small>{seconds(result?.ms || 0)}</small>
-                  )}
-                </div>
-                {approval && (
-                  <div className="approval">
-                    <p>{approval.approval}</p>
-                    <div className="row">
-                      <button onClick={() => answer(false)}>Ablehnen</button>
-                      <button className="primary" onClick={() => answer(true)}>
-                        Einmal erlauben
-                      </button>
-                    </div>
-                  </div>
+        <section className="workspace">
+          {hasSession && (
+            <div className="activity">
+              <div className="row status" role="status">
+                {running ? (
+                  <LoaderCircle className="spin" />
+                ) : result?.status === 'done' ? (
+                  <CircleCheck className="success" />
+                ) : (
+                  <CircleAlert className="alert" />
                 )}
-                {result && <p className="message">{result.message}</p>}
-                <div className="row">
-                  <button className="text" onClick={() => expand(!expanded)}>
-                    <FileText />
-                    Protokoll ({entries.length})<ChevronDown className={expanded ? 'reverse' : ''} />
-                  </button>
-                  <div className="grow" />
-                  {result && (
-                    <>
-                      <button title="Auftrag bearbeiten" onClick={() => reset(true)}>
-                        <RotateCcw />
-                      </button>
-                      <button className="soft" onClick={() => reset()}>
-                        <Plus />
-                        Neuer Auftrag
-                      </button>
-                    </>
-                  )}
-                </div>
-                {expanded && (
-                  <div className="log" ref={tail}>
-                    {entries.map((item, i) => (
-                      <div key={i}>
-                        <small>{seconds(item.ms)}</small>
-                        {item.kind === 'observation' ? (
-                          <Check />
-                        ) : item.kind === 'warning' ? (
-                          <CircleAlert />
-                        ) : (
-                          <AppWindow />
-                        )}
-                        {item.text}
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <strong>
+                  {running
+                    ? approval
+                      ? t('Freigabe erforderlich', 'Approval required')
+                      : action
+                        ? localize(action.text, language)
+                        : t('Starte …', 'Starting…')
+                    : result?.status === 'done'
+                      ? t('Abgeschlossen', 'Completed')
+                      : result?.status === 'stopped'
+                        ? t('Gestoppt', 'Stopped')
+                        : t('Nicht abgeschlossen', 'Incomplete')}
+                </strong>
+                <div className="grow" />
+                {result && <small>{seconds(result.ms)}</small>}
+                <button
+                  className="logToggle"
+                  title={logTitle}
+                  aria-expanded={expanded}
+                  onClick={() => expand(!expanded)}
+                >
+                  <FileText />
+                  {entries.length}
+                  <ChevronDown className={expanded ? 'reverse' : ''} />
+                </button>
               </div>
-            )}
-
+              <div className="task" title={last}>
+                {last}
+              </div>
+              {approval && (
+                <div className="approval">
+                  <p>{localizeApproval(approval.approval, language)}</p>
+                  <div className="row">
+                    <button onClick={() => answer(false)}>{t('Ablehnen', 'Deny')}</button>
+                    <button className="primary" onClick={() => answer(true)}>
+                      {t('Einmal erlauben', 'Allow once')}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {result && (
+                <p className="message">
+                  {result.status === 'done' ? result.message : localize(result.message, language)}
+                </p>
+              )}
+              {expanded && (
+                <div className="log" ref={tail} aria-label={logTitle}>
+                  {entries.map((item, i) => (
+                    <div key={i}>
+                      <small>{seconds(item.ms)}</small>
+                      {item.kind === 'observation' ? (
+                        <Check />
+                      ) : item.kind === 'warning' ? (
+                        <CircleAlert />
+                      ) : (
+                        <AppWindow />
+                      )}
+                      <span>{localize(item.text, language)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {result && (
+                <div className="row next">
+                  {mode === 'guide' && (
+                    <button onClick={() => api.clearMarker()}>
+                      <EyeOff />
+                      {t('Markierung aus', 'Clear marker')}
+                    </button>
+                  )}
+                  <div className="grow" />
+                  <button title={t('Auftrag bearbeiten', 'Edit task')} onClick={() => reset(true)}>
+                    <RotateCcw />
+                  </button>
+                  <button onClick={() => reset()}>
+                    <Plus />
+                    {t('Neuer Auftrag', 'New task')}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {!compact && (
             <textarea
               ref={prompt}
               autoFocus
-              rows={last ? 1 : 2}
+              rows={1}
               maxLength={4000}
               value={task}
-              aria-label="Auftrag"
-              placeholder={
-                running
-                  ? 'Auftrag korrigieren …'
-                  : last
-                    ? 'Was soll ich als Nächstes tun?'
-                    : mode === 'guide'
-                      ? 'Was soll ich dir zeigen?'
-                      : target
-                        ? 'Was soll ich für dich erledigen?'
-                        : 'Frag mich etwas oder wähle eine App für deinen Auftrag.'
-              }
+              aria-label={t('Auftrag', 'Task')}
+              placeholder={placeholder}
               onChange={(e) => {
                 if (busy.current) interrupt()
                 edit(e.target.value)
@@ -581,79 +624,86 @@ function App() {
                 }
               }}
             />
-            {live.active && (
-              <div className="listening" role="status">
-                <AudioLines />
-                {live.status === 'opening'
-                  ? 'Verbinde …'
-                  : live.draft || 'Ich höre zu. Sag „Stopp“, um zu beenden.'}
-                <button onClick={() => live.close()}>Stumm</button>
-              </div>
-            )}
-            {consent && (
-              <div className="approval">
-                <p>
-                  Live überträgt dein Mikrofon über Vercel an ElevenLabs. Nach Sprechpausen startet Glide den
-                  Auftrag automatisch. Wenn du erneut sprichst, unterbricht das den laufenden Auftrag. Maximal
-                  fünf Minuten, kostenpflichtig.
-                </p>
-                <div className="row">
-                  <button onClick={() => explain(false)}>Abbrechen</button>
-                  <button
-                    className="primary"
-                    onClick={() => {
-                      allow(true)
-                      explain(false)
-                      warn('')
-                      void live.open()
-                    }}
-                  >
-                    Live starten
-                  </button>
-                </div>
-              </div>
-            )}
-            <div className="row controls">
-              <button
-                className="scope"
-                disabled={running || dictating || live.active}
-                title="Zugriff wählen"
-                onClick={() => change('scope')}
-              >
-                <Monitor />
-                <span>{target || 'App wählen'}</span>
-                <ChevronDown />
-              </button>
-              <div className="modes" aria-label="Modus">
+          )}
+          {live.active && (
+            <div className="listening" role="status">
+              <AudioLines />
+              {live.status === 'opening'
+                ? t('Verbinde …', 'Connecting…')
+                : live.draft ||
+                  t('Ich höre zu. Sag „Stopp“ zum Beenden.', 'Listening. Say “stop” to finish.')}
+              <button onClick={() => live.close()}>{t('Stumm', 'Mute')}</button>
+            </div>
+          )}
+          {consent && (
+            <div className="approval">
+              <p>
+                {t(
+                  'Live sendet Mikrofonton über Vercel an ElevenLabs. Nach einer Pause startet der Auftrag automatisch. Wenn du erneut sprichst, unterbrichst du ihn. Kostenpflichtig, maximal fünf Minuten.',
+                  'Live sends audio through Vercel to ElevenLabs. Tasks start automatically after a pause. Speaking again interrupts the task. Charges apply, up to five minutes.',
+                )}
+              </p>
+              <div className="row">
+                <button onClick={() => explain(false)}>{t('Abbrechen', 'Cancel')}</button>
                 <button
-                  disabled={running}
-                  aria-pressed={mode === 'guide'}
-                  title="Nur zeigen und erklären"
+                  className="primary"
                   onClick={() => {
-                    setMode('guide')
-                    setAuto(false)
+                    allow(true)
+                    explain(false)
+                    warn('')
+                    void live.open()
                   }}
                 >
-                  <ScanEye />
-                  Zeigen
+                  {t('Live starten', 'Start live voice')}
                 </button>
+              </div>
+            </div>
+          )}
+          {!compact && (
+            <div className="row controls">
+              <div className="segment modes" aria-label={t('Modus', 'Mode')}>
                 <button
+                  data-mode="drive"
                   disabled={running}
                   aria-pressed={mode === 'drive'}
-                  title="Aktionen ausführen"
+                  title={t('Aktionen ausführen', 'Perform actions')}
                   onClick={() => {
                     setMode('drive')
                     api.clearMarker()
                   }}
                 >
                   <MousePointer2 />
-                  Tun
+                  {t('Ausführen', 'Act')}
+                </button>
+                <button
+                  data-mode="guide"
+                  disabled={running}
+                  aria-pressed={mode === 'guide'}
+                  title={t('Nur zeigen und erklären', 'Only show and explain')}
+                  onClick={() => {
+                    setMode('guide')
+                    setAuto(false)
+                  }}
+                >
+                  <ScanEye />
+                  {t('Zeigen', 'Guide')}
                 </button>
               </div>
+              {target && (
+                <button
+                  className={'optionsToggle' + (auto || vision ? ' enabled' : '')}
+                  title={t('Zugriffsoptionen', 'Access options')}
+                  disabled={busyUI}
+                  aria-expanded={options}
+                  onClick={() => setOptions(!options)}
+                >
+                  <SlidersHorizontal />
+                </button>
+              )}
               <div className="grow" />
               <button
                 disabled={dictating}
-                title="Live-Sprache über Vercel AI Gateway"
+                title={t('Live-Sprache über Vercel AI Gateway', 'Live voice via Vercel AI Gateway')}
                 className="live"
                 aria-pressed={live.active}
                 onClick={toggleLive}
@@ -681,66 +731,60 @@ function App() {
               )}
               <button
                 className="send"
-                title={running ? 'Auftrag korrigieren' : 'Auftrag starten'}
+                title={t('Auftrag starten', 'Start task')}
                 disabled={!task.trim() || dictating}
                 onClick={() => void submit()}
               >
                 <ArrowUp />
               </button>
             </div>
-            {dictating && (
-              <div className="dictate">
-                {voice.mode === 'recording' ? 'Ich höre zu … Zum Beenden auf das Quadrat klicken.' : micLabel}
-                <button onClick={voice.cancel}>Abbrechen</button>
-              </div>
-            )}
-            {target && (
-              <div className="options">
+          )}
+          {dictating && (
+            <div className="listening">
+              {voice.mode === 'recording' ? t('Ich höre zu …', 'Listening…') : micLabel}
+              <button onClick={voice.cancel}>{t('Abbrechen', 'Cancel')}</button>
+            </div>
+          )}
+          {target && options && (
+            <div className="options">
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={busyUI}
+                  checked={vision}
+                  onChange={(e) => setVision(e.target.checked)}
+                />
+                {t('Geänderte Fensterbilder an DeepSeek senden', 'Send updated window images to DeepSeek')}
+              </label>
+              {mode === 'drive' && settings?.gateway && (
                 <label>
                   <input
                     type="checkbox"
-                    disabled={running || live.active}
-                    checked={vision}
-                    onChange={(e) => setVision(e.target.checked)}
+                    disabled={busyUI}
+                    checked={auto}
+                    onChange={(e) => setAuto(e.target.checked)}
                   />
-                  Geänderte Fensterbilder während der Arbeit an DeepSeek senden
+                  {t(
+                    'Einfache Klicks automatisch erlauben. Auftrag und Aktion über Vercel prüfen.',
+                    'Allow simple clicks automatically. Check the task and action via Vercel.',
+                  )}
                 </label>
-                {mode === 'drive' && settings?.gateway && (
-                  <label>
-                    <input
-                      type="checkbox"
-                      disabled={running || live.active}
-                      checked={auto}
-                      onChange={(e) => setAuto(e.target.checked)}
-                    />
-                    Einfache Klicks automatisch erlauben · Auftrag und Aktion über Vercel prüfen
-                  </label>
-                )}
-              </div>
-            )}
-          </section>
-          <footer>
-            <span className={settings?.hasKey ? 'dot ready' : 'dot'} />
-            {settings?.hasKey ? 'DeepSeek Flash' : 'API-Schlüssel fehlt'}
-            <div className="grow" />
-            {mode === 'guide' && last && (
-              <button onClick={() => api.clearMarker()}>
-                <EyeOff />
-                Markierung aus
-              </button>
-            )}
-            {(running ? settings?.halt : settings?.toggle) && (
-              <kbd>
-                {shortcut}
-                {running ? 'Esc' : 'Space'}
-              </kbd>
-            )}
-          </footer>
-        </>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+      {stopKey === 'unavailable' && busyUI && (
+        <div role="alert" className="notice">
+          {t(
+            'Globale Einzeltaste nicht verfügbar. Verwende die Stopptaste in Glide.',
+            'Global single key unavailable. Use Stop in Glide.',
+          )}
+        </div>
       )}
       {notice && (
         <div className="notice" role="alert">
-          {notice}
+          {localize(notice, language)}
         </div>
       )}
     </main>

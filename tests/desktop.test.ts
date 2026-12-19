@@ -217,7 +217,15 @@ test('shortcuts bind to the current view and restrict trash to an explicitly con
   const key = process.platform === 'darwin' ? 'cmd+backspace' : 'delete'
   const editor = fake()
   await editor.observe()
-  for (const bad of [key, 'shift+delete', 'cmd+alt+backspace', 'cmd+space', 'ctrl+shift+i', '--headed']) {
+  for (const bad of [
+    key,
+    'escape',
+    'shift+delete',
+    'cmd+alt+backspace',
+    'cmd+space',
+    'ctrl+shift+i',
+    '--headed',
+  ]) {
     assert.throws(() => editor.tool('press').approval!({ key: bad }))
   }
   const { tool, data, observe, calls } = fake(
@@ -243,6 +251,48 @@ test('shortcuts bind to the current view and restrict trash to an explicitly con
   await press.run({ key }, signal)
   assert.deepEqual(calls.at(-1)?.argv, ['press', key, '--window-id', w.id, '--headed'])
   await assert.rejects(press.run({ key }, signal))
+})
+
+test('input hook sees fresh bounds, checks focus again, and cleans up on success or focus loss', async () => {
+  const events: string[] = []
+  let loseFocus = false
+  let focused = true
+  const session = await beginDesktop(
+    'TextEdit',
+    signal,
+    async ([command, id]) => {
+      events.push(command)
+      if (command === 'list-windows') return [{ ...w, is_focused: focused }]
+      if (command === 'snapshot')
+        return { ...fixture, tree: { ...fixture.tree.children[2], states: ['focused'] } }
+      if (command === 'is') return { applicable: true, property: 'visible', result: true, ref: id }
+      if (command === 'get') return { live: true, property: 'bounds', value: bounds, ref: id }
+      return { session_id: 'run-1' }
+    },
+    undefined,
+    undefined,
+    (rect) => {
+      assert.deepEqual(rect, bounds)
+      events.push('before')
+      if (loseFocus) focused = false
+      return () => {
+        events.push('after')
+      }
+    },
+  )
+  const run = (name: string, args: Args) => session.tools.find((t) => t.name === name)!.run(args, signal)
+  await run('desktop_snapshot', {})
+  await run('desktop_type', { ref: field, text: 'Hello' })
+  assert.deepEqual(events.slice(-5), ['get', 'before', 'list-windows', 'type', 'after'])
+  await run('desktop_snapshot', {})
+  await run('desktop_press', { key: 'tab' })
+  assert.deepEqual(events.slice(-4), ['before', 'list-windows', 'press', 'after'])
+  await run('desktop_snapshot', {})
+  loseFocus = true
+  await assert.rejects(run('desktop_click', { ref: field }), /Vordergrund/)
+  assert.deepEqual(events.slice(-3), ['before', 'list-windows', 'after'])
+  assert.ok(!events.includes('click'))
+  await session.close()
 })
 
 test('screenshot always scopes to the approved application window', async () => {

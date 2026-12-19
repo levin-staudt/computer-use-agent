@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Language } from '../i18n'
 
-export function useVoice(append: (value: string) => void, warn: (value: string) => void) {
+export function useVoice(
+  append: (value: string) => void,
+  warn: (value: string) => void,
+  language: Language = 'de',
+) {
   const [mode, set] = useState<'idle' | 'asking' | 'recording' | 'processing'>('idle')
   const recorder = useRef<MediaRecorder | null>(null)
   const generation = useRef(0)
@@ -25,7 +30,7 @@ export function useVoice(append: (value: string) => void, warn: (value: string) 
       window.removeEventListener('pagehide', cancel)
       cancel()
     }
-  }, [])
+  }, [language])
 
   async function toggle() {
     if (mode === 'recording') {
@@ -59,7 +64,7 @@ export function useVoice(append: (value: string) => void, warn: (value: string) 
           const context = new OfflineAudioContext(1, 1, 16000)
           const audio = await context.decodeAudioData(await new Blob(chunks).arrayBuffer())
           if (job !== generation.current) return
-          const text = await window.glide.speech(audio.getChannelData(0).slice(0, 480000))
+          const text = await window.glide.speech(audio.getChannelData(0).slice(0, 480000), language)
           if (!text) throw new Error()
           if (job === generation.current) append(text)
         } catch {

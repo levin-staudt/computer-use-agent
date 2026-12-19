@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { EmergencyKey } from './emergency'
+import { trackAvoidance } from './avoidance'
+import { checkInterface } from './smoke'
+import type { Language } from '../i18n'
 import { Transcription } from './transcription'
 import { assessAction, eligibleAction } from '../core/decisions'
 import { Conversation, mouseMoved, permitted } from '../core/session'
@@ -27,17 +31,21 @@ function mute() {
   stream?.close()
   stream = undefined
 }
-async function listen() {
+async function listen(language: Language) {
   mute()
   const token = generation
   try {
     const key = await getKey(true)
     if (!key || token !== generation) return false
-    const client = new Transcription(key, (event) => {
-      if (token !== generation || win.isDestroyed()) return
-      win.webContents.send('live', event)
-      if (event.kind === 'error') mute()
-    })
+    const client = new Transcription(
+      key,
+      (event) => {
+        if (token !== generation || win.isDestroyed()) return
+        win.webContents.send('live', event)
+        if (event.kind === 'error') mute()
+      },
+      language,
+    )
     stream = client
     await client.open()
     return token === generation
@@ -47,12 +55,18 @@ async function listen() {
   }
 }
 function haltAll() {
+  stop()
   mute()
   cancelSpeech()
-  stop()
+  emergency.clear()
   if (win && !win.isDestroyed()) win.webContents.send('halt')
 }
 let win: BrowserWindow
+let avoidance: ReturnType<typeof trackAvoidance> | undefined
+const emergency = new EmergencyKey(globalShortcut, haltAll, (key) => {
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed() && !win.webContents.isLoading())
+    win.webContents.send('stop-key', key)
+})
 let running: AbortController | undefined
 let pending: { id: string; resolve: (value: boolean) => void } | undefined
 let speech: Worker | undefined
@@ -61,6 +75,7 @@ let transcribing = false
 let toggle = false
 let halt = false
 const request = z.strictObject({
+  language: z.enum(['de', 'en']).default('de'),
   task: z.string().trim().min(1).max(4000),
   target: z.string().trim().max(128),
   mode: z.enum(['guide', 'drive']),
@@ -89,6 +104,7 @@ async function start(input: unknown): Promise<Result> {
   if (running) return { status: 'error', message: 'Ein Auftrag läuft bereits.', ms: 0 }
   const controller = new AbortController()
   running = controller
+  emergency.set('task', true)
   const { signal } = controller
   let desktop: Awaited<ReturnType<typeof beginDesktop>> | undefined
   let frames: ReturnType<typeof observeWindow> | undefined
@@ -99,7 +115,7 @@ async function start(input: unknown): Promise<Result> {
   try {
     const parsed = request.safeParse(input)
     if (!parsed.success) throw new Error('Ungültiger Auftrag oder App-Name.')
-    const { task, target, mode, auto, vision, followUp } = parsed.data
+    const { task, target, mode, auto, vision, followUp, language } = parsed.data
     clearMarker()
     const turn = conversation.begin(target, task, followUp)
     const emit = (step: import('../core/types').Step) => progress({ entry: { ...step, ms: elapsed() } })
@@ -118,15 +134,22 @@ async function start(input: unknown): Promise<Result> {
     }
     let initialWindow: string | undefined
     if (target) {
-      desktop = await beginDesktop(target, signal, undefined, guide ? showMarker : undefined, () => {
-        // Only a manual approval can give focus back to the pinned window.
-        // Never steal it from a different app or during a background capture.
-        const resume = approved && win.isFocused()
-        approved = false
-        return resume
-      })
-      // Keep Glide out of the input path of physical clicks.
-      win.setAlwaysOnTop(false)
+      signal.throwIfAborted()
+      if (!guide) avoidance = trackAvoidance(win, screen)
+      desktop = await beginDesktop(
+        target,
+        signal,
+        undefined,
+        guide ? (marker) => showMarker(marker, language) : undefined,
+        () => {
+          // Only a manual approval can give focus back to the pinned window.
+          // Never steal it from a different app or during a background capture.
+          const resume = approved && win.isFocused()
+          approved = false
+          return resume
+        },
+        avoidance?.beforeAction,
+      )
       emit({ kind: 'action', text: 'Fenster lesen · ' + target })
       const snapshot = desktop.tools.find((t) => t.name === 'desktop_snapshot')!
       initialWindow = (await snapshot.run({ includeText: true }, signal)).text
@@ -141,6 +164,7 @@ async function start(input: unknown): Promise<Result> {
     const message = await runAgent({
       key: await getKey(),
       task,
+      language,
       tools,
       signal,
       emit,
@@ -164,9 +188,11 @@ async function start(input: unknown): Promise<Result> {
             return
           }
           const id = randomUUID()
+          avoidance?.pause(true)
           pending = {
             id,
             resolve: (yes) => {
+              avoidance?.pause(false)
               approved = yes
               resolve(yes)
             },
@@ -194,7 +220,9 @@ async function start(input: unknown): Promise<Result> {
       ms: elapsed(),
     }
   } finally {
-    if (!win.isDestroyed()) win.setAlwaysOnTop(true)
+    avoidance?.stop()
+    avoidance = undefined
+    emergency.set('task', false)
     clearTimeout(timeout)
     clearInterval(watch)
     frames?.close()
@@ -209,7 +237,7 @@ function cancelSpeech() {
   void speech?.terminate()
   speech = undefined
 }
-function transcribe(samples: Float32Array): Promise<string> {
+function transcribe(samples: Float32Array, language: Language): Promise<string> {
   if (
     !(samples instanceof Float32Array) ||
     samples.length > 30 * 16000 ||
@@ -249,21 +277,26 @@ function transcribe(samples: Float32Array): Promise<string> {
     worker.once('message', finish)
     worker.once('error', failed)
     worker.once('exit', failed)
-    worker.postMessage(samples)
+    worker.postMessage({ samples, language })
   })
 }
 
 function setupIpc() {
-  ipcMain.handle('settings', async (): Promise<Settings> => ({
-    hasKey: !!(await getKey()),
-    envKey: !!process.env.DEEPSEEK_API_KEY,
-    gateway: !!(await getKey(true)),
-    gatewayEnv: !!process.env.AI_GATEWAY_API_KEY,
-    platform: process.platform,
-    toggle,
-    halt,
-  }))
-  ipcMain.handle('live-open', listen)
+  ipcMain.handle(
+    'settings',
+    async (): Promise<Settings> => ({
+      hasKey: !!(await getKey()),
+      envKey: !!process.env.DEEPSEEK_API_KEY,
+      gateway: !!(await getKey(true)),
+      gatewayEnv: !!process.env.AI_GATEWAY_API_KEY,
+      platform: process.platform,
+      toggle,
+      halt,
+    }),
+  )
+  const languageOf = (language: unknown) => (language === 'en' ? 'en' : 'de')
+  ipcMain.handle('live-open', (_, language) => listen(languageOf(language)))
+  ipcMain.on('audio-active', (_, active) => emergency.set('audio', active === true))
   ipcMain.on('audio', (_, samples) => stream?.push(samples))
   ipcMain.on('live-close', mute)
   ipcMain.on('clear-marker', clearMarker)
@@ -291,11 +324,10 @@ function setupIpc() {
   ipcMain.handle('desktop', () => desktopStatus())
   ipcMain.handle('targets', () => listTargets())
   ipcMain.handle('start', (_, input) => start(input))
-  ipcMain.handle('speech', (_, samples) => transcribe(samples))
+  ipcMain.handle('speech', (_, samples, language) => transcribe(samples, languageOf(language)))
   ipcMain.on('cancelSpeech', cancelSpeech)
   ipcMain.on('answer', (_, id, yes) => {
     if (pending && pending.id === id) {
-      win.setAlwaysOnTop(false)
       pending.resolve(yes === true)
       pending = undefined
     }
@@ -307,18 +339,19 @@ function setupIpc() {
     if (!Number.isFinite(height)) return
     const bounds = win.getBounds()
     const area = screen.getDisplayMatching(bounds).workArea
-    bounds.height = Math.min(area.height, Math.max(175, Math.ceil(height)))
+    bounds.height = Math.min(area.height, Math.max(60, Math.ceil(height)))
     bounds.y = Math.max(area.y, Math.min(bounds.y, area.y + area.height - bounds.height))
     win.setBounds(bounds)
+    avoidance?.refresh()
   })
 }
 
 async function createWindow() {
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
-  const width = Math.min(646, area.width)
+  const width = Math.min(432, area.width)
   win = new BrowserWindow({
     width,
-    height: 310,
+    height: 156,
     x: Math.round(area.x + (area.width - width) / 2),
     y: Math.round(area.y + 6),
     show: false,
@@ -372,37 +405,7 @@ async function createWindow() {
   }
   await win.loadFile(join(__dirname, 'index.html'))
   if (smoke) {
-    await new Promise((resolve) => setTimeout(resolve, 600))
-    const ok = await contents.executeJavaScript(`(async () => {
-      const wait = () => new Promise(resolve => setTimeout(resolve, 120))
-      if (typeof window.glide.start !== 'function' || typeof window.require !== 'undefined') return false
-      document.querySelector('[title="Zurück"]')?.click()
-      await wait()
-      if (!document.querySelector('textarea') || document.querySelector('.scope span')?.textContent !== 'App wählen') return false
-      document.querySelector('[title="Nur zeigen und erklären"]').click()
-      await wait()
-      if (document.querySelector('.modes [aria-pressed=true]')?.textContent !== 'Zeigen') return false
-      document.querySelector('[title="Aktionen ausführen"]').click()
-      await wait()
-      if (document.querySelector('.modes [aria-pressed=true]')?.textContent !== 'Tun') return false
-      if ((await window.glide.settings()).gateway && (await window.glide.settings()).hasKey) {
-        document.querySelector('.live').click()
-        await wait()
-        if (!document.querySelector('.approval')) return false
-        document.querySelector('.approval button').click()
-        await wait()
-      }
-      for (const name of ['Einstellungen', 'Zugriff wählen']) {
-        document.querySelector('[title="' + name + '"]').click()
-        await wait()
-        for (let retry = 0; retry < 10 && document.body.scrollHeight > innerHeight + 1; retry++) await wait()
-        if (!document.querySelector('.settings') || document.body.scrollHeight > innerHeight + 1) return {name, height:innerHeight, doc:document.body.scrollHeight, root:document.getElementById('root').offsetHeight}
-        document.querySelector('[title="Zurück"]').click()
-        await wait()
-      }
-      return !!document.querySelector('textarea')
-    })()`)
-    if (ok !== true) throw new Error('Renderer smoke test failed ' + JSON.stringify(ok))
+    await checkInterface(win)
     if (process.env.GLIDE_SMOKE_IMAGE) {
       const { writeFile } = await import('node:fs/promises')
       await writeFile(process.env.GLIDE_SMOKE_IMAGE, (await contents.capturePage()).toPNG())

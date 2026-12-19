@@ -1,6 +1,6 @@
 # Glide
 
-Schwebender Desktop-Assistent mit Electron, React, TypeScript, DeepSeek Flash und der nativen Rust-CLI agent-desktop 1.4.1. Die Oberfläche ist deutsch. Es gibt keinen lokalen Webserver.
+Schwebender Desktop-Assistent mit Electron, React, TypeScript, DeepSeek Flash und der nativen Rust-CLI agent-desktop 1.4.1. Unter „Einstellungen“ → „Sprache“ kannst du zwischen Deutsch und Englisch wechseln. Glide merkt sich die Auswahl für Oberfläche, Antworten, Diktat und Live-Sprache. Es gibt keinen lokalen Webserver.
 
 ## Start
 
@@ -21,8 +21,8 @@ Die KI-Planung nutzt weiter DeepSeek Flash. Für die optionalen Live-Funktionen 
 
 - Über „App wählen“ eine geöffnete App wählen. Die Vorschläge werden lokal ermittelt. Erst die Freigabe erlaubt das Auslesen der gewählten App bei Aufträgen.
 - „Zeigen“ erlaubt nur Lesen, Beobachten und Markieren. Beispiel „Zeig mir, wo ich die Ansicht vergrößern kann.“ Glide ermittelt die Position des Elements über die Bedienungshilfen. Ein durchklickbarer Hinweis erscheint für zwölf Sekunden. „Markierung aus“ entfernt ihn früher. Wenn Positionen fehlen, bleibt die Textanleitung.
-- „Tun“ kann im freigegebenen Fenster klicken, Text eingeben und ausgewählte Tastenkürzel verwenden. Ein Folgeauftrag kann an die letzte Antwort anknüpfen. Der Modus lässt sich zwischen zwei Aufträgen wechseln. „Neuer Auftrag“ oder eine neue App-Auswahl löscht den Gesprächskontext. Glide hält nur die letzten fünf Aufträge und kurze Ergebniszusammenfassungen im Speicher.
-- „Live“ oder ⌘D bzw. Strg+D im Fenster aktiviert nach Einwilligung die deutsche Sprachsteuerung. [Scribe v2 Realtime](https://vercel.com/ai-gateway/models/elevenlabs/scribe-v2-realtime) verarbeitet über Vercel kontinuierlich 16-kHz-Mono-Audio. Nach einer erkannten Sprechpause startet der transkribierte Auftrag automatisch. Auch Hintergrundgeräusche oder andere Personen können Befehle auslösen. „Stumm“ beendet nur den Audiostream. Ausblenden und das Zeitlimit von fünf Minuten schließen ihn ebenfalls. Der normale Mikrofonknopf bleibt ein lokales, editierbares Diktat.
+- „Ausführen“ kann im freigegebenen Fenster klicken, Text eingeben und ausgewählte Tastenkürzel verwenden. Ein Folgeauftrag kann an die letzte Antwort anknüpfen. Der Modus lässt sich zwischen zwei Aufträgen wechseln. „Neuer Auftrag“ oder eine neue App-Auswahl löscht den Gesprächskontext. Glide hält nur die letzten fünf Aufträge und kurze Ergebniszusammenfassungen im Speicher.
+- „Live“ oder ⌘D bzw. Strg+D im Fenster aktiviert nach Einwilligung die Sprachsteuerung in der gewählten Sprache. [Scribe v2 Realtime](https://vercel.com/ai-gateway/models/elevenlabs/scribe-v2-realtime) verarbeitet über Vercel kontinuierlich 16-kHz-Mono-Audio. Nach einer erkannten Sprechpause startet der transkribierte Auftrag automatisch. Auch Hintergrundgeräusche oder andere Personen können Befehle auslösen. „Stumm“ beendet nur den Audiostream. Ausblenden und das Zeitlimit von fünf Minuten schließen ihn ebenfalls. Der normale Mikrofonknopf bleibt ein lokales, editierbares Diktat.
 - Neue Sprache unterbricht einen laufenden Auftrag beim ersten erkannten Textfragment. Auch Tippen im Eingabefeld unterbricht ihn. Bereits ausgelöste Aktionen können noch wirksam werden. „Stopp“ als eigenständige Äußerung beendet im Live-Modus auch das Zuhören. Für sofortigen Abbruch die Stopptaste oder das globale Kürzel verwenden.
 - Optional nimmt Glide während der Aufgabe ungefähr jede Sekunde ein Bild des Zielfensters auf. Nur das jeweils neueste veränderte Bild wird bei der nächsten Modellanfrage übernommen, maximal zwölf Aktualisierungen pro Auftrag. Ein zuvor gesendetes Bild kann im Modellkontext bleiben, bis es ersetzt wird. Fensterbilder können sensible Daten enthalten. Ohne diese Option werden Screenshots jeweils einzeln angefragt.
 - Optional kann Glide einzelne Navigations- oder Rechnerklicks automatisieren. Die App prüft zuerst lokal eine enge Liste erlaubter Ziele. Nur geeignete Vorschläge werden zusammen mit dem Auftrag über Vercel an [GPT-6 Luna Decisions](https://vercel.com/ai-gateway/models/openai/gpt-6-luna-decisions) geschickt. Bei geringer Konfidenz, Netzwerkfehlern oder Mausbewegung bleibt die manuelle Bestätigung. Modellurteile können falsch sein. Die Zusatzoptionen bleiben für Folgeaufträge aktiv, bis du sie abwählst oder mit „Neuer Auftrag“ zurücksetzt.
@@ -31,11 +31,16 @@ Die KI-Planung nutzt weiter DeepSeek Flash. Für die optionalen Live-Funktionen 
 ## Ausprobieren
 
 1. Mit „App wählen“ ein einzelnes sichtbares Fenster freigeben. Ohne Auswahl kann Glide Fragen beantworten und hat keine Aktionswerkzeuge.
-2. Beispiel für „Zeigen“ in einem Editor ist „Zeig mir, wo ich eine neue Notiz anlege.“ Für „Tun“ etwa „Schreibe Ausflug in das leere Titelfeld und prüfe das Ergebnis.“
+2. Beispiel für „Zeigen“ in einem Editor ist „Zeig mir, wo ich eine neue Notiz anlege.“ Für „Ausführen“ etwa „Schreibe Ausflug in das leere Titelfeld und prüfe das Ergebnis.“
 3. Für Dateiaufgaben den Finder, Explorer oder einen unterstützten Linux-Dateimanager öffnen. Die Auswahl prüfen und erst dann eine Aktion freigeben. „Freigabe aufheben“ entfernt den App-Zugriff.
-4. Über das Mikrofon bis zu 29 Sekunden auf Deutsch diktieren. Ein zweiter Klick beendet die Aufnahme. Whisper Tiny verarbeitet den Ton lokal und lädt beim ersten Mal die Modellgewichte von Hugging Face. Text prüfen und mit Enter absenden. Umschalt+Enter erzeugt eine neue Zeile.
+4. Über das Mikrofon bis zu 29 Sekunden auf Deutsch oder Englisch diktieren. Ein zweiter Klick beendet die Aufnahme. Whisper Tiny verarbeitet den Ton lokal und lädt beim ersten Mal die Modellgewichte von Hugging Face. Text prüfen und mit Enter absenden. Umschalt+Enter erzeugt eine neue Zeile.
 
-Auf dem Mac blendet ⌘⇧Leertaste das Fenster ein und aus. ⌘⇧Esc stoppt einen laufenden Auftrag. Unter Windows und Linux entspricht Strg der Befehlstaste. Bei belegten oder vom System gesperrten Kürzeln zeigt die App die Verfügbarkeit in den Einstellungen an. Mit Fokus auf Glide funktionieren Esc und die Stopptaste. Bereits ausgeführte Aktionen bleiben erhalten. Zum Verschieben die Titelleiste ziehen.
+### Fenster und Stopp
+
+- **Esc** stoppt den laufenden Auftrag auch in anderen Apps und beendet die Spracheingabe. Ist die Taste belegt, versucht Glide **F8**. Die tatsächlich verfügbare Taste erscheint neben „Stopp“. Im Leerlauf gibt Glide die Taste wieder frei. Bereits ausgeführte Eingaben bleiben wirksam.
+- **⌘⇧Leertaste** blendet Glide auf dem Mac ein und aus. **⌘⇧Esc** bleibt als zusätzliches Stoppkürzel erhalten. Unter Windows und Linux entspricht Strg der Befehlstaste. Verfügbarkeit und Verhalten hängen vom Betriebssystem ab.
+- Die Kopfzeile lässt sich verschieben. Während der Ausführung weicht Glide dem Mauszeiger und dem nächsten Eingabeziel aus. Bei einer Freigabe hält es still. Danach bewegt es sich wieder und kehrt am Ende zur Ausgangsposition zurück. Bei Platzmangel wird der Zielpunkt priorisiert. Wenn sich das Fenster nicht ausreichend verschieben lässt, reicht es Klicks während der Aktion durch.
+- Das Protokollsymbol öffnet die einzelnen Schritte und das Korrekturfeld. Das Reglersymbol neben den Modi zeigt die Optionen für Fensterbilder und automatische Klicks an, sobald eine App freigegeben ist.
 
 ## Zugriff und Grenzen
 
@@ -51,7 +56,8 @@ Auf dem Mac blendet ⌘⇧Leertaste das Fenster ein und aus. ⌘⇧Esc stoppt ei
 | Kommando in der VM | Zweck |
 | --- | --- |
 | `npm run verify` | Typprüfung, Tests und Offline-Szenarien ohne Zugangsdaten |
-| `npm run smoke` | Electron, Renderer, Navigation und isolierte IPC-Brücke |
+| `npm run smoke` | Electron, beide Sprachen, Navigation, Fenstergröße und isolierte IPC-Brücke |
+| `npm run test:interaction` | Boat mit GTK und xdotool, ohne weitere Glide-Fenster. Prüft globalen Stopp, Ausweichen und einen sichtbaren Testklick mit simuliertem Modell |
 | `npm run bench -- --iterations 100` | Alle fünf Bereiche, inklusive separater Electron-Messung |
 | `npm run bench:offline` | Schneller lokaler Durchlauf in der VM mit simuliertem Modell und Fenster |
 | `npm run bench:performance` | Zeiten einschließlich Start und gerendertem Feedback |

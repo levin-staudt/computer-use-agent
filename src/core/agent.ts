@@ -2,6 +2,7 @@ import { windowState } from './observation'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import type { AgentOptions, Args, Tool, ToolResult, InferenceSample } from './types'
+import type { Language } from '../i18n'
 
 const tokenUsage = z
   .object({
@@ -37,8 +38,14 @@ const labels: Record<string, string> = {
   desktop_press: 'Taste drücken',
 }
 
-function instructions(guide = false) {
+function instructions(guide = false, language: Language = 'de') {
   const now = new Date().toLocaleString('de-DE', { timeZoneName: 'short' })
+  const response =
+    language === 'en'
+      ? `Reply briefly in English without internal reasoning. State the visible result. Write every desktop_point label in English.
+If blocked, begin with "ERROR:" and explain why. For a knowledge question requiring no tools, begin with "ANSWER:".`
+      : `Antworte kurz auf Deutsch ohne interne Überlegungen. Nenne das sichtbare Ergebnis.${guide ? ' Beschrifte desktop_point auf Deutsch.' : ''}
+Beginne bei einem Hindernis mit "FEHLER:" und nenne den Grund. Bei einer reinen Wissensfrage ohne Werkzeugbedarf beginne mit "ANTWORT:".`
   return `Du bist Glide, ein Desktop-Assistent. Lokale Zeit zu Beginn: ${now}.
 Führe die Aufgabe mit den tatsächlich verfügbaren Werkzeugen selbst aus. Nutze wenige, gezielte Aufrufe.
 Arbeite nur über die sichtbare Oberfläche der freigegebenen App. Dateivorgänge sind nur dort über sichtbare Bedienelemente oder Tastenkürzel zulässig. Keine Konsole, Skripte oder Befehlsausführung, auch nicht per Eingabe in ein Feld.
@@ -51,8 +58,7 @@ Bevorzuge Desktop-Elemente vor Screenshots. Nach einem Klick oder einer Eingabe 
 Nutze nur aktuelle Referenzen und prüfe den Zustand. Wiederhole eine unklare Aktion nie blind.
 Eine ausgelöste Eingabe ist kein Erfolgsnachweis. Prüfe die sichtbare Wirkung.
 Erfolg nur bei belegtem Ergebnis. Vergleiche die Beobachtungen mit allen Teilzielen. Keine Vermutungen als Tatsachen.
-Antworte kurz auf Deutsch ohne interne Überlegungen. Nenne das sichtbare Ergebnis.
-Beginne bei einem Hindernis mit "FEHLER:" und nenne den Grund. Bei einer reinen Wissensfrage ohne Werkzeugbedarf beginne mit "ANTWORT:".`
+${response}`
 }
 
 // Keep the API key only in the authorization header. Never surface provider bodies or transport errors.
@@ -164,7 +170,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
   if (!key.trim()) throw new Error('DeepSeek-API-Schlüssel fehlt.')
   if (!task.trim()) throw new Error('Bitte gib einen Auftrag ein.')
   const messages: Message[] = [
-    { role: 'system', content: instructions(options.guide) },
+    { role: 'system', content: instructions(options.guide, options.language) },
     ...(options.history ?? []).flatMap((turn) => [
       { role: 'user', content: turn.task },
       { role: 'assistant', content: turn.result },
@@ -193,7 +199,10 @@ export async function runAgent(options: AgentOptions): Promise<string> {
     if (lastWindow !== unchangedSince) unchangedSince = undefined
   }
   let prompted = false
-  const redact = (value: string) => value.replaceAll(key, '[verborgen]')
+  const english = options.language === 'en'
+  const redact = (value: string) => value.replaceAll(key, english ? '[hidden]' : '[verborgen]')
+  const errorPrefix = english ? /^(?:ERROR|FEHLER):/i : /^FEHLER:/i
+  const answerPrefix = english ? /^(?:ANSWER|ANTWORT):\s*/i : /^ANTWORT:\s*/i
   for (let turn = 0; turn < 18; turn++) {
     signal.throwIfAborted()
     emit({ kind: 'plan', text: turn ? 'Ergebnis auswerten' : 'Auftrag verstehen' })
@@ -215,20 +224,18 @@ export async function runAgent(options: AgentOptions): Promise<string> {
     const requests = response.tool_calls ?? []
     if (!requests.length) {
       const answer = redact(response.content?.trim() ?? '')
-      if (/^FEHLER:/i.test(answer)) throw new Error(answer.slice(7).trim() || 'Aufgabe nicht abgeschlossen.')
-      if (
-        answer &&
-        ((verified && !pendingDesktop && unchangedSince === undefined) ||
-          (!calls && /^ANTWORT:\s*\S/i.test(answer)))
-      ) {
-        return answer.replace(/^ANTWORT:\s*/i, '')
-      }
+      if (errorPrefix.test(answer))
+        throw new Error(answer.replace(errorPrefix, '').trim() || 'Aufgabe nicht abgeschlossen.')
+      const result = answer.replace(answerPrefix, '')
+      const confirmed = verified && !pendingDesktop && unchangedSince === undefined
+      if (result && (confirmed || (!calls && answerPrefix.test(answer)))) return result
       if (prompted) throw new Error('Das Ergebnis konnte nicht bestätigt werden.')
       prompted = true
       messages.push({
         role: 'user',
-        content:
-          'Es fehlt eine Prüfung. Prüfe das Ergebnis mit einem Werkzeug oder melde FEHLER. Bei einer reinen Wissensfrage nutze ANTWORT.',
+        content: english
+          ? 'Verification is missing. Check the result with a tool or report ERROR. Use ANSWER only for a knowledge question.'
+          : 'Es fehlt eine Prüfung. Prüfe das Ergebnis mit einem Werkzeug oder melde FEHLER. Bei einer reinen Wissensfrage nutze ANTWORT.',
       })
       continue
     }

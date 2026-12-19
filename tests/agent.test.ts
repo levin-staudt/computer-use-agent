@@ -203,6 +203,19 @@ test('answer-only and explicit failures use the appropriate result path', async 
   await assert.rejects(runAgent(options), /Fenster fehlt/)
 })
 
+test('English replies and marker labels retain the verification protocol', async (t) => {
+  const { options, bodies } = setup(t, ['ANSWER: Hello.', 'ERROR: No window.', 'Done.', 'Done.'])
+  options.language = 'en'
+  options.guide = true
+  assert.equal(await runAgent(options), 'Hello.')
+  const prompt = JSON.parse(bodies[0]).messages[0].content
+  assert.match(prompt, /English/)
+  assert.match(prompt, /desktop_point.*label.*English/)
+  assert.doesNotMatch(prompt, /Antworte kurz auf Deutsch/)
+  await assert.rejects(runAgent(options), /No window/)
+  await assert.rejects(runAgent(options), /bestätigt/)
+})
+
 test('repeated invalid requests are bounded and cannot fall through to a shell', async (t) => {
   const { options, bodies } = setup(
     t,

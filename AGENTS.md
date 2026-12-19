@@ -1,6 +1,6 @@
 # Glide
 
-Glide is an Electron desktop assistant. Keep the German UI responsive and interruptible.
+Glide is an Electron desktop assistant. Keep the English and German UI responsive and interruptible.
 The operator uses this Mac for other work. **Run all app launches, builds, tests and benchmarks
 in Boat.** Local editing, Git and the Boat client are fine. Never commandeer the host desktop.
 

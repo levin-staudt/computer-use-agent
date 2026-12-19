@@ -6,3 +6,5 @@
 4. Only retry inference. Abort pending approvals and native work on stop. A fresh observation alone cannot prove a task succeeded. Exercise wrong targets and silent no-ops.
 5. In Boat, run `npm run verify`, then `sh scripts/boat-desktop.sh npm run smoke` and `sh scripts/boat-desktop.sh npm run bench:native`. The latter physically clicks one generated test window. Never target a real account or delete a user file. Use a disposable VM for destructive tests.
 6. If changing voice or screen handling, verify interruption, resource cleanup, redaction and focus loss. No live microphone, screen capture or API calls in default tests.
+
+7. Keep German and English controls, progress, approvals and speech behavior aligned. Preserve quoted user data across locales. In the Boat VM with no other Glide instance in front, run `sh scripts/boat-desktop.sh npm run test:interaction` for foreground delivery and emergency stop coverage. This requires GTK 3 and xdotool.
