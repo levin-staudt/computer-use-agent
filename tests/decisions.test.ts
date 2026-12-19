@@ -181,3 +181,22 @@ test('the safety and final checks receive the desktop operating system', async (
       process.platform === 'darwin' ? /macOS/ : process.platform === 'win32' ? /Windows/ : /Linux/,
     )
 })
+
+test('the safety and outcome checks understand the previous browser without replaying past authority', async (t) => {
+  const judge = reviewer(key, 'öffne github', active, undefined, { app: 'Google Chrome', window: 'w3' })
+  const inputs: unknown[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { input, questions } = JSON.parse(String(init.body))
+    inputs.push(JSON.parse(input).continuation)
+    return Response.json({
+      model: DECISION_MODEL,
+      answers: [{ name: questions[0].name, type: 'predicate', probability: 1 }],
+    })
+  })
+  await judge('action', 'Address and search bar')
+  await judge('complete', 'github.com')
+  assert.deepEqual(inputs, [
+    { app: 'Google Chrome', window: 'w3' },
+    { app: 'Google Chrome', window: 'w3' },
+  ])
+})

@@ -21,9 +21,10 @@ test('the desktop permits only explicit desktop actions', () => {
     ['desktop_click', 'desktop_wait_for_change', 'desktop_type', 'desktop_press'],
   )
 })
-test('pointer motion pauses automated approvals past the jitter threshold', () => {
+test('mouse takeover tolerates trackpad jitter but stops deliberate movement', () => {
   assert.equal(mouseMoved({ x: 0, y: 0 }, { x: 0, y: 6 }), false)
-  assert.equal(mouseMoved({ x: 0, y: 0 }, { x: 5, y: -5 }), true)
+  assert.equal(mouseMoved({ x: 0, y: 0 }, { x: 5, y: -5 }), false)
+  assert.equal(mouseMoved({ x: 0, y: 0 }, { x: 20, y: 0 }), true)
 })
 test('follow up preserves interrupted state and isolates contexts', () => {
   const c = new Conversation()
@@ -41,4 +42,18 @@ test('follow up preserves interrupted state and isolates contexts', () => {
 test('the desktop permits wheel and drag input', () => {
   const tools = ['desktop_drag', 'desktop_visual_drag', 'desktop_scroll'].map((name) => ({ name })) as Tool[]
   assert.deepEqual(permitted(tools), tools)
+})
+
+test('chat context keeps a local window identity without sharing it as model history', () => {
+  const c = new Conversation()
+  const anchor = { app: 'Google Chrome', identity: 'private-local-tag' }
+  c.begin('desktop', 'öffne chrome', false).finish('Chrome ist geöffnet.', anchor)
+  const next = c.begin('desktop', 'öffne github', true)
+  assert.deepEqual(next.previousWindow, anchor)
+  assert.deepEqual(next.history, [{ task: 'öffne chrome', result: 'Chrome ist geöffnet.' }])
+  next.finish('Unbestätigt.')
+  assert.deepEqual(c.begin('desktop', 'nochmal', true).previousWindow, anchor)
+  assert.equal(c.begin('desktop', 'Öffne Safari', false).previousWindow, undefined)
+  c.clear()
+  assert.equal(c.begin('desktop', 'weiter', true).previousWindow, undefined)
 })

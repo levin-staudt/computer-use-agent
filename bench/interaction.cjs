@@ -224,6 +224,21 @@ async function test(win) {
   assert.ok(chat.cost.usd > 0.0018 && chat.cost.usd < 0.0037)
   assert.ok(history.chats[2].cost.missing > 0)
   assert.equal(history.chats[2].turns[0].status, 'stopped')
+  assert.equal(await run('document.querySelector(".next button:last-child").textContent.trim()'), 'New chat')
+  await click('.next button:first-of-type')
+  assert.equal(await run('document.querySelector("textarea").value'), chat.turns[0].task)
+  assert.equal((await run('window.glide.history()')).active, chat.id)
+  await input('textarea', 'What did you just do?')
+  await click('.send')
+  await wait(
+    () => run('document.querySelector(".message")?.textContent.includes("I confirmed")'),
+    'follow-up context',
+  )
+  const updated = await run('window.glide.history()')
+  assert.equal(updated.active, chat.id)
+  assert.equal(updated.chats[0].turns.length, 2)
+  assert.equal(output.split('confirmed').length, 2)
+  console.log('Follow-up preserved the recent app and chat without repeating the click.')
   await click('.chatCost')
   await wait(() => run('!!document.querySelector(".receipt")'), 'cost receipt')
   assert.ok(await run('document.querySelector(".chatTurn").innerText.includes("The button confirmed")'))

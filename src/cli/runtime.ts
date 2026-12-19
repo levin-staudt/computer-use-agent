@@ -48,6 +48,7 @@ export class Glide {
     const elapsed = () => Math.round(performance.now() - started)
     let desktop: Awaited<ReturnType<typeof beginComputer>> | undefined
     let frames: ReturnType<NonNullable<Host['observe']>> | undefined
+    let turn: ReturnType<Conversation['begin']> | undefined
     try {
       signal.throwIfAborted()
       const parsed = request.safeParse(input)
@@ -55,7 +56,7 @@ export class Glide {
       const { task, language, vision, followUp } = parsed.data
       const { model, reasoning } = route(parsed.data.model, parsed.data.reasoning, vision, task)
       if (!followUp) this.downloads.clear()
-      const turn = this.conversation.begin('desktop', task, followUp)
+      turn = this.conversation.begin('desktop', task, followUp)
       const emit = (step: Step) => host.progress({ entry: { ...step, ms: elapsed() } })
       let tools: Tool[] = []
       let initialWindow = ''
@@ -91,6 +92,7 @@ export class Glide {
           reasoning,
         })
       let message: string
+      let opened: string | undefined
       if (
         target &&
         (await instantOpen(
@@ -106,6 +108,7 @@ export class Glide {
         ))
       ) {
         const name = target.app === 'Chrome' ? 'Google Chrome' : target.app
+        opened = name
         message =
           language === 'en' ? name + ' is open and in front.' : name + ' ist geöffnet und im Vordergrund.'
       } else {
@@ -126,12 +129,13 @@ export class Glide {
           signal,
           emit,
           history: turn.history,
+          continuation: desktop?.continuation(turn.previousWindow),
           initialWindow,
           takeFrame: () => frames?.take(),
         })
       }
       signal.throwIfAborted()
-      turn.finish(message)
+      turn.finish(message, desktop?.selectedWindow() ?? (opened ? { app: opened } : undefined))
       return { status: 'done', message, ms: elapsed() }
     } catch (error) {
       if (signal.aborted)
@@ -140,6 +144,11 @@ export class Glide {
           message: 'Auftrag gestoppt. Bisherige Änderungen bleiben erhalten.',
           ms: elapsed(),
         }
+      turn?.finish(
+        error instanceof Unverified
+          ? 'Ergebnis unbestätigt. Prüfe den aktuellen Zustand, bevor du fortfährst.'
+          : 'Auftrag fehlgeschlagen. Prüfe den aktuellen Zustand, bevor du fortfährst.',
+      )
       return {
         status: error instanceof Unverified ? 'unverified' : 'error',
         message: error instanceof Error ? error.message : 'Auftrag fehlgeschlagen.',

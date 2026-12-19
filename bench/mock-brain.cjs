@@ -20,6 +20,18 @@ globalThis.fetch = async (url, init) => {
   assert.equal(thinking.type, 'enabled')
   assert.equal(reasoning_effort, 'low')
   const data = messages.at(-1).role === 'tool' ? messages.at(-1).content : messages.at(-2).content
+  if (messages.at(-1).content === 'What did you just do?') {
+    assert.ok(messages.some((m) => m.role === 'user' && m.content === 'Please confirm the test'))
+    assert.ok(messages.some((m) => m.role === 'assistant' && m.content === 'The button confirmed the click.'))
+    const context = messages.find((m) => m.content?.includes('Letztes bestätigtes Fenster'))
+    const hint = JSON.parse(context.content.split('\n')[1])
+    assert.equal(hint.app, name)
+    assert.ok(data.includes(JSON.stringify([hint.window, name]).slice(0, -1)))
+    return Response.json({
+      usage,
+      choices: [{ message: { content: 'ANSWER: I confirmed the test.' }, finish_reason: 'stop' }],
+    })
+  }
   if (data.includes('Visible windows')) {
     const row = data.split('\n').find((line) => line.startsWith('["w') && line.includes(name))
     assert.ok(row)

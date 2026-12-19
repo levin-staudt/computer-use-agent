@@ -107,7 +107,7 @@ process.once('message', (raw) => {
             key,
             signal,
             tools: options.tools.map(proxy),
-            review: gateway ? reviewer(gateway, options.task, signal, meter) : undefined,
+            review: gateway ? reviewer(gateway, options.task, signal, meter, options.continuation) : undefined,
             approve: async () => true,
             emit: (progress) => socket.send(wire.encode('task.progress', progress)),
             takeFrame() {

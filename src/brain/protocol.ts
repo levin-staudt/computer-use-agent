@@ -54,6 +54,15 @@ export const config = z.strictObject({
   language: z.enum(['de', 'en']),
   initialWindow: z.string(),
   history: z.array(z.strictObject({ task: z.string(), result: z.string() })).max(5),
+  continuation: z
+    .strictObject({
+      app: z.string().min(1).max(128),
+      window: z
+        .string()
+        .regex(/^w[1-9]\d*$/)
+        .optional(),
+    })
+    .optional(),
   tools: z.array(
     z.strictObject({
       name: z.string(),

@@ -1,6 +1,9 @@
 import type { Language } from '../i18n'
 
 export type Args = Record<string, unknown>
+// Only an app name and a handle from *this* turn may leave the desktop client.
+export type Continuation = { app: string; window?: string }
+export type WindowMemory = { app: string; identity?: string }
 export interface ToolResult {
   text: string
   image?: string
@@ -31,6 +34,7 @@ export interface AgentOptions {
   onInference?: (sample: InferenceSample) => void
   retryDelayMs?: number
   history?: { task: string; result: string }[]
+  continuation?: Continuation
   initialWindow?: string
   takeFrame?: () => string | undefined
   key: string

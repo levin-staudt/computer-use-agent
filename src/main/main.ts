@@ -129,6 +129,7 @@ async function start(input: unknown): Promise<Result> {
       },
       ready() {
         avoidance = trackAvoidance(win, screen)
+        cursor = screen.getCursorScreenPoint()
         watch = setInterval(() => {
           const next = screen.getCursorScreenPoint()
           if (!driving && mouseMoved(cursor, next)) {
@@ -137,7 +138,6 @@ async function start(input: unknown): Promise<Result> {
             })
             haltAll()
           }
-          cursor = next
         }, 60)
       },
     })

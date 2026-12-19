@@ -430,3 +430,55 @@ test('verification sees a changed field beyond the first two thousand characters
   options.review = async (kind, evidence) => kind === 'action' || evidence.includes('Textfeld Fertig')
   assert.equal(await runAgent(options), 'Gespeichert')
 })
+
+test('opening a website continues in the previous browser and can focus the address bar locally', async (t) => {
+  const key = process.platform === 'darwin' ? 'cmd+l' : 'ctrl+l'
+  const { options, bodies } = setup(t, [
+    [call('desktop_switch', { window: 'w3' })],
+    [call('desktop_press', { key })],
+    'FEHLER: Testende',
+  ])
+  options.task = 'öffne github'
+  options.history = [{ task: 'öffne chrome', result: 'Google Chrome ist geöffnet und im Vordergrund.' }]
+  options.continuation = { app: 'Google Chrome', window: 'w3' }
+  options.initialWindow = '["w1","Firefox",null,true]\n["w3","Google Chrome",null,false]'
+  let pressed = 0
+  options.tools = [
+    tool('desktop_windows', async () => ({ text: '' })),
+    tool('desktop_switch', async () => ({
+      text: 'Google Chrome',
+      selectedApp: 'Google Chrome',
+      observed: true,
+    })),
+    tool('desktop_press', async () => {
+      pressed++
+      return { text: 'ok' }
+    }),
+    tool('desktop_snapshot', async () => ({ text: 'Google Chrome\nAddress and search bar', observed: true })),
+  ]
+  options.review = async (kind) => kind === 'complete'
+  await assert.rejects(runAgent(options), /Testende/)
+  assert.equal(pressed, 1)
+  const messages = JSON.parse(bodies[0]).messages
+  assert.ok(messages.some((m: { content: string }) => m.content.includes('"window":"w3"')))
+  assert.equal(messages.at(-1).content, 'öffne github')
+})
+
+test('previous browser context cannot waive review for a new app, form submission or arbitrary typing', async (t) => {
+  for (const [app, name, args] of [
+    ['Editor', 'desktop_press', { key: process.platform === 'darwin' ? 'cmd+l' : 'ctrl+l' }],
+    ['chrome', 'desktop_press', { key: 'return' }],
+    ['chrome', 'desktop_type', { ref: '@s123:e1', text: 'hello' }],
+  ] as const) {
+    await t.test(name + app, async (sub) => {
+      const { options } = setup(sub, [[call('desktop_switch', { window: 'w1' })], [call(name, args)]])
+      options.continuation = { app: 'Chrome', window: 'w2' }
+      options.review = async () => false
+      options.tools = [
+        tool('desktop_switch', async () => ({ text: app, selectedApp: app, observed: true })),
+        tool(name, async () => assert.fail('unauthorized action')),
+      ]
+      await assert.rejects(runAgent(options), /Sicherheitsprüfung/)
+    })
+  }
+})

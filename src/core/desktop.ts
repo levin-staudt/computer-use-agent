@@ -2,12 +2,13 @@ import { dragPointer, nativePointer, type Point } from './pointer'
 import { createHash } from 'node:crypto'
 import type { taskPolicy } from './session'
 import { windowState } from './observation'
+import { browserFamily, browserShortcut } from './platform'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import type { Args, Tool } from './types'
+import type { Args, Tool, WindowMemory, Continuation } from './types'
 
 type Invoke = (argv: string[], signal: AbortSignal, input?: string) => Promise<unknown>
 
@@ -580,11 +581,8 @@ function createDesktopTools(
       ? /^(?:windows )?(?:file )?explorer$/i
       : /^(?:files|dateien|nautilus|dolphin|thunar|nemo|caja)$/i
   if (fileManager.test(normalize(app))) keys.push(trash)
-  if (
-    /^(chrome|google chrome|chromium|firefox|safari|microsoft edge|msedge|brave browser|arc)$/i.test(
-      normalize(app),
-    )
-  ) {
+  const browser = browserFamily(app)
+  if (browser) {
     keys.push(modifier + 'l', modifier + 't', modifier + 'f', mac ? 'cmd+shift+j' : 'ctrl+j')
   }
   if (fileManager.test(normalize(app))) {
@@ -662,11 +660,15 @@ function createDesktopTools(
         last = undefined
         const w = await foreground(signal, returningFromApproval?.())
         const fresh = await scan(w, previous.includeText, signal)
+        // A live page can change unrelated text while the user asks for the
+        // location bar, Find or a new tab. Keep foreground and title checks.
+        const navigation = browser && browserShortcut(key)
         if (
           fresh.protectedFocus ||
           (key === trash && fresh.truncated) ||
-          fresh.state !== previous.state ||
-          JSON.stringify(fresh.selection) !== JSON.stringify(previous.selection)
+          (!navigation &&
+            (fresh.state !== previous.state ||
+              JSON.stringify(fresh.selection) !== JSON.stringify(previous.selection)))
         )
           throw new Error('Fenster oder Auswahl geändert. Bitte neu einlesen.')
         return deliver(signal, previous.target, fresh.focusedBounds, [
@@ -1012,6 +1014,13 @@ const privateApp =
 const sameWindow = (a: WindowInfo, b: WindowInfo) =>
   a.id === b.id && a.pid === b.pid && a.process_instance === b.process_instance && a.app_name === b.app_name
 
+function windowMemory(w: WindowInfo): WindowMemory {
+  const identity = createHash('sha256')
+    .update(JSON.stringify([w.id, w.pid, w.process_instance, w.app_name]))
+    .digest('hex')
+  return { app: w.app_name, identity }
+}
+
 export async function beginComputer(
   signal: AbortSignal,
   run: Invoke = invoke,
@@ -1021,9 +1030,11 @@ export async function beginComputer(
 ) {
   const { execute, close } = await startSession(signal, run)
   let active: Tool[] | undefined
+  let selected: WindowMemory | undefined
   let selection: AbortController | undefined
   function deselect() {
     active = undefined
+    selected = undefined
     selection?.abort()
     selection = undefined
   }
@@ -1075,6 +1086,7 @@ export async function beginComputer(
     const result = await adapter.observe(true, stop, w.is_focused ? w : undefined)
     stop.throwIfAborted()
     active = adapter.tools
+    selected = windowMemory(w)
     if (onWindow) {
       selection = new AbortController()
       const lifetime = AbortSignal.any([signal, selection.signal])
@@ -1173,6 +1185,21 @@ export async function beginComputer(
   )
   return {
     tools: [...route, ...forwarded],
+    selectedWindow: () => selected,
+    continuation(previous?: WindowMemory): Continuation | undefined {
+      if (!previous) return
+      const { app, identity } = previous
+      const family = browserFamily(app)
+      const matches = [...catalog].filter(([, w]) =>
+        identity
+          ? windowMemory(w).identity === identity
+          : family
+            ? browserFamily(w.app_name) === family
+            : normalize(w.app_name) === normalize(app),
+      )
+      if (matches.length !== 1) return { app }
+      return { app, window: matches[0][0] }
+    },
     close() {
       deselect()
       return close()

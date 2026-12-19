@@ -293,13 +293,13 @@ function App() {
     configure(await api.settings())
     if (value) change('home')
   }
-  function reset(reuse = false) {
+  function reset() {
     setOptions(false)
     setVision(false)
     finish(undefined)
     log([])
     expand(false)
-    edit(reuse ? last : '')
+    edit('')
     remember('')
     api.clear()
     setChoosing(false)
@@ -329,7 +329,7 @@ function App() {
   const placeholder = running
     ? t('Auftrag korrigieren …', 'Correct the task…')
     : last
-      ? t('Wie geht es weiter?', 'What’s next?')
+      ? t('In diesem Chat fortfahren …', 'Continue this chat…')
       : t('Was soll ich für dich tun?', 'What can I do for you?')
 
   function credential(gateway: boolean) {
@@ -639,12 +639,19 @@ function App() {
               {result && (
                 <div className="row next">
                   <div className="grow" />
-                  <button title={t('Auftrag bearbeiten', 'Edit task')} onClick={() => reset(true)}>
+                  <button
+                    title={t('Auftrag bearbeiten', 'Edit task')}
+                    onClick={() => {
+                      edit(last)
+                      prompt.current?.focus()
+                      prompt.current?.select()
+                    }}
+                  >
                     <RotateCcw />
                   </button>
                   <button onClick={() => reset()}>
                     <Plus />
-                    {t('Neuer Auftrag', 'New task')}
+                    {t('Neuer Chat', 'New chat')}
                   </button>
                 </div>
               )}

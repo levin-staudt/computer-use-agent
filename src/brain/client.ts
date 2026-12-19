@@ -31,6 +31,7 @@ type Task = Pick<
   | 'initialWindow'
   | 'takeFrame'
   | 'history'
+  | 'continuation'
 > & { gateway?: string; vision: boolean; cost?: (cost: Cost) => void }
 
 // One isolated planner per model-backed task. Local commands and idle UI

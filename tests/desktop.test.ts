@@ -608,3 +608,19 @@ test('visual wheel and visual drag reject stale images and coordinates outside t
   await assert.rejects(run('visual_drag', drag), /veraltet/)
   assert.equal(commands.length, 1)
 })
+
+test('address bar shortcuts tolerate a changing page, Return and lost focus still fail closed', async () => {
+  const { tool, data, observe, calls } = fake('Google Chrome')
+  const key = process.platform === 'darwin' ? 'cmd+l' : 'ctrl+l'
+  const press = tool('press')
+  await observe()
+  data.snapshot.tree = { role: 'window', name: 'new page text' }
+  await press.run({ key }, signal)
+  await observe()
+  data.snapshot.tree = { role: 'window', name: 'a different field' }
+  await assert.rejects(press.run({ key: 'return' }, signal))
+  await observe()
+  data.windows[0].is_focused = false
+  await assert.rejects(press.run({ key }, signal))
+  assert.equal(calls.filter((c) => c.argv[0] === 'press').length, 1)
+})

@@ -228,3 +228,25 @@ test('duplicate native window identities are ambiguous even when focused', async
     await computer.close()
   }
 })
+
+test('follow-up resolves the same live window even after focus and task handles change', async () => {
+  const { computer, run, wins } = await setup()
+  await run('switch', { window: 'w1' })
+  const saved = computer.selectedWindow()!
+  assert.equal(saved.app, 'Editor')
+  wins[0].is_focused = false
+  wins[1].is_focused = true
+  wins.reverse()
+  const next = await beginComputer(signal, async ([cmd]) =>
+    cmd === 'session' ? { session_id: 'desktop2' } : wins,
+  )
+  await next.tools.find((t) => t.name === 'desktop_windows')!.run({}, signal)
+  const hint = next.continuation(saved)
+  assert.deepEqual(hint, { app: 'Editor', window: 'w3' })
+  assert.doesNotMatch(JSON.stringify(hint), /Document|process_instance|pid/)
+  wins.find((w) => w.id === 'a')!.pid++
+  await next.tools.find((t) => t.name === 'desktop_windows')!.run({}, signal)
+  assert.deepEqual(next.continuation(saved), { app: 'Editor' })
+  await next.close()
+  await computer.close()
+})

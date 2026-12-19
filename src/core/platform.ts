@@ -12,3 +12,14 @@ export function desktopContext(platform: NodeJS.Platform = process.platform) {
       return platform + ' · Use only the controls and shortcuts advertised by the desktop.'
   }
 }
+
+export function browserFamily(app: string) {
+  const name = app.toLowerCase().replace(/\.exe$/, '')
+  if (/^(?:chrome|google chrome|google-chrome(?:-stable)?)$/.test(name)) return 'Chrome'
+  if (/^(?:microsoft edge|msedge)$/.test(name)) return 'Edge'
+  if (/^(?:firefox|safari|chromium|brave browser|arc)$/.test(name)) return name
+}
+
+export function browserShortcut(key: unknown, platform: NodeJS.Platform = process.platform) {
+  return typeof key === 'string' && (platform === 'darwin' ? /^cmd\+[ltf]$/ : /^ctrl\+[ltf]$/).test(key)
+}
