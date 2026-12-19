@@ -1,0 +1,659 @@
+{
+  "summary": {
+    "plannerMs": 240,
+    "reviewMs": 120,
+    "perArm": 20,
+    "base": {
+      "success": "20/20",
+      "totalMs": {
+        "p50": 1619.0221574999978,
+        "p95": 1750.7562580000013
+      },
+      "firstEffectMs": {
+        "p50": 1183.6462754999884,
+        "p95": 1306.023255
+      },
+      "desktopMs": {
+        "p50": 651.8883344999958,
+        "p95": 782.2229690000095
+      },
+      "requests": {
+        "p50": 3,
+        "p95": 3
+      },
+      "reviewCalls": 2,
+      "reviewsAborted": 0,
+      "rssMiB": {
+        "p50": 100.484375,
+        "p95": 101.03125
+      }
+    },
+    "next": {
+      "success": "20/20",
+      "totalMs": {
+        "p50": 1496.2167005000006,
+        "p95": 1610.5907740000112
+      },
+      "firstEffectMs": {
+        "p50": 1173.0463805000006,
+        "p95": 1290.8153640000019
+      },
+      "desktopMs": {
+        "p50": 649.8104505000174,
+        "p95": 764.8932479999785
+      },
+      "requests": {
+        "p50": 3,
+        "p95": 3
+      },
+      "reviewCalls": 2,
+      "reviewsAborted": 0,
+      "rssMiB": {
+        "p50": 100.421875,
+        "p95": 101.03125
+      }
+    }
+  },
+  "rows": [
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1738.3027479999998,
+      "firstEffectMs": 1301.663511,
+      "desktopMs": 718.4558720000005,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 91.609375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1488.1856480000001,
+      "firstEffectMs": 1178.09265,
+      "desktopMs": 637.4951959999985,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 93.234375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1493.5387340000007,
+      "firstEffectMs": 1181.0941320000002,
+      "desktopMs": 646.3869610000002,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 94.484375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1571.7492860000002,
+      "firstEffectMs": 1136.0871200000001,
+      "desktopMs": 605.4480240000012,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 94.859375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1626.6547370000008,
+      "firstEffectMs": 1188.6117439999998,
+      "desktopMs": 660.1171689999992,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 95.234375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1523.0041570000012,
+      "firstEffectMs": 1210.7323400000005,
+      "desktopMs": 675.650972999998,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 96.609375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1561.383855,
+      "firstEffectMs": 1247.8091010000026,
+      "desktopMs": 717.3105189999987,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 98.734375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1654.1352239999978,
+      "firstEffectMs": 1209.0194029999984,
+      "desktopMs": 689.048278000002,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 98.984375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1584.6602639999983,
+      "firstEffectMs": 1149.147151000001,
+      "desktopMs": 617.9753469999996,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 99.109375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1516.3895030000022,
+      "firstEffectMs": 1201.4658600000002,
+      "desktopMs": 670.241704,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 99.359375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1407.993058,
+      "firstEffectMs": 1107.130810999999,
+      "desktopMs": 563.0291250000009,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 99.609375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1619.1955699999999,
+      "firstEffectMs": 1194.2378729999982,
+      "desktopMs": 650.9867149999991,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 99.609375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1605.8364720000027,
+      "firstEffectMs": 1171.6913730000015,
+      "desktopMs": 640.7475350000059,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 99.609375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1592.5783870000014,
+      "firstEffectMs": 1290.8153640000019,
+      "desktopMs": 746.4867979999981,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 99.609375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1440.524218999999,
+      "firstEffectMs": 1129.6844180000044,
+      "desktopMs": 594.4573769999988,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 99.609375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1561.8898430000045,
+      "firstEffectMs": 1129.7980220000027,
+      "desktopMs": 596.4968049999952,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 99.609375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1484.7645450000055,
+      "firstEffectMs": 1059.9406290000043,
+      "desktopMs": 520.1358670000118,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 99.984375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1444.5350219999964,
+      "firstEffectMs": 1133.6862899999978,
+      "desktopMs": 597.7135970000018,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 99.984375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1456.0175799999997,
+      "firstEffectMs": 1123.6907589999973,
+      "desktopMs": 612.2800679999928,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.234375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1593.0154729999995,
+      "firstEffectMs": 1167.3359880000062,
+      "desktopMs": 625.0260759999946,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.359375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1608.9536060000028,
+      "firstEffectMs": 1175.154174000003,
+      "desktopMs": 643.181433999991,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.609375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1433.5822029999981,
+      "firstEffectMs": 1130.022355000001,
+      "desktopMs": 588.0252469999978,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.609375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1471.6645379999973,
+      "firstEffectMs": 1158.1162570000015,
+      "desktopMs": 625.9022639999966,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.609375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1750.7562580000013,
+      "firstEffectMs": 1306.023255,
+      "desktopMs": 782.2229690000095,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.734375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1676.1001319999996,
+      "firstEffectMs": 1209.7335959999982,
+      "desktopMs": 710.7410319999981,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.734375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1761.1939099999945,
+      "firstEffectMs": 1385.4039419999972,
+      "desktopMs": 916.1671170000045,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.734375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1545.3189260000072,
+      "firstEffectMs": 1168.0001110000012,
+      "desktopMs": 701.5658690000128,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.734375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1830.2362790000043,
+      "firstEffectMs": 1333.7713920000097,
+      "desktopMs": 863.7928230000107,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.734375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1618.8487449999957,
+      "firstEffectMs": 1184.884138999987,
+      "desktopMs": 652.7899539999926,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.734375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1498.8946670000005,
+      "firstEffectMs": 1161.9075710000034,
+      "desktopMs": 653.2339400000346,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.734375
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1554.9137929999997,
+      "firstEffectMs": 1232.7149079999945,
+      "desktopMs": 710.7269209999795,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.734375
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1558.8555009999982,
+      "firstEffectMs": 1140.8260940000036,
+      "desktopMs": 594.2457689999865,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.90625
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1628.5704780000087,
+      "firstEffectMs": 1202.6424340000085,
+      "desktopMs": 662.2569800000201,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 100.90625
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1436.3070630000002,
+      "firstEffectMs": 1131.8346509999974,
+      "desktopMs": 590.4841730000044,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 101.03125
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1610.5907740000112,
+      "firstEffectMs": 1275.7300660000037,
+      "desktopMs": 764.8932479999785,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 101.03125
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1623.8597969999973,
+      "firstEffectMs": 1201.335466000004,
+      "desktopMs": 659.5616969999974,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 101.03125
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1600.6944369999983,
+      "firstEffectMs": 1164.7563189999928,
+      "desktopMs": 634.4578929999843,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 101.03125
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1435.7590650000056,
+      "firstEffectMs": 1127.4371090000059,
+      "desktopMs": 591.0613060000178,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 101.03125
+    },
+    {
+      "arm": "next",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1537.019935000004,
+      "firstEffectMs": 1217.5991680000006,
+      "desktopMs": 692.4092569999921,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 101.40625
+    },
+    {
+      "arm": "base",
+      "ok": true,
+      "clicks": 1,
+      "totalMs": 1621.0961529999913,
+      "firstEffectMs": 1182.4084119999898,
+      "desktopMs": 656.7938819999981,
+      "requests": 3,
+      "reviews": {
+        "action": 1,
+        "complete": 1,
+        "aborted": 0
+      },
+      "rssMiB": 101.40625
+    }
+  ]
+}
