@@ -316,3 +316,29 @@ test('an app opened and selected in one step still detects a click without visib
   await assert.rejects(runAgent(options), /bestätigt/)
   assert.match(bodies[2], /Keine sichtbare Änderung/)
 })
+
+test('independent review blocks unsafe input and refuses unsupported success', async (t) => {
+  const { options } = setup(t, [[call('desktop_click', { ref: '@abc:e1' })], 'Erfolg', 'Erfolg'])
+  let count = 0
+  options.tools = [
+    tool('desktop_click', async () => {
+      count++
+      return { text: 'clicked' }
+    }),
+  ]
+  options.review = async () => false
+  await assert.rejects(runAgent(options))
+  assert.equal(count, 0)
+})
+test('the verifier sees observed state independently of the planner claim', async (t) => {
+  const { options } = setup(t, [[call('desktop_switch', { window: 'w1' })], 'Fertig', 'Fertig'])
+  options.tools = [tool('desktop_switch', async () => ({ text: 'Download fehlgeschlagen', observed: true }))]
+  const seen: string[] = []
+  options.review = async (kind, evidence) => {
+    seen.push(kind + ' ' + evidence)
+    return false
+  }
+  await assert.rejects(runAgent(options), /bestätigt/)
+  assert.match(seen[0], /complete.*Download fehlgeschlagen/)
+  assert.doesNotMatch(seen[0], /Fertig/)
+})

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { taskPolicy } from './session'
 import { windowState } from './observation'
 import { spawn } from 'node:child_process'
@@ -351,6 +352,16 @@ export function desktopTools(
   // would also match a replacement window after an app restarts.
   let pinned: WindowInfo | undefined = selected
   let last: (ReturnType<typeof summarize> & { includeText: boolean }) | undefined
+  let visual: { frame: string; window: WindowInfo; observation: typeof last } | undefined
+  async function capture(w: WindowInfo, signal: AbortSignal) {
+    const shot = z
+      .object({ format: z.string(), data: z.string() })
+      .parse(await run(['screenshot', '--window-id', w.id], signal))
+    if (shot.format !== 'png' || !shot.data.startsWith('iVBORw0KGgo') || shot.data.length > 32 * 1024 * 1024)
+      throw Error('Kein PNG-Fensterbild verfügbar.')
+    const frame = createHash('sha256').update(w.id).update(shot.data).digest('hex').slice(0, 20)
+    return { frame, data: shot.data }
+  }
   async function current(signal: AbortSignal, waitForPopup = false) {
     signal.throwIfAborted()
     const read = async () =>
@@ -653,20 +664,85 @@ export function desktopTools(
       async run(args, signal) {
         empty.parse(args)
         const w = await foreground(signal, !pinned || returningFromApproval?.())
-        const result = z
-          .object({ format: z.string(), data: z.string() })
-          .parse(await run(['screenshot', '--window-id', w.id], signal))
-        if (result.format !== 'png' || !result.data.startsWith('iVBORw0KGgo')) {
-          throw new Error('Kein PNG-Fensterbild verfügbar.')
-        }
+        const observation = last
+        const { frame, data } = await capture(w, signal)
+        if (observation && observation === last) visual = { frame, window: w, observation }
         return {
-          text: 'Fensterbild von ' + app,
-          image: 'data:image/png;base64,' + result.data,
+          text: 'Fensterbild von ' + app + ' · frame=' + frame,
+          image: 'data:image/png;base64,' + data,
           observed: true,
         }
       },
     },
   ]
+  if (!guide)
+    tools.push({
+      name: 'desktop_visual_click',
+      description:
+        'Only if accessibility has no matching control. First call desktop_screenshot. Give its frame ID and the target center relative to that image. Each axis is 0 through 999 from the top left. One visible left click.',
+      parameters: parameters(
+        {
+          frame: { type: 'string' },
+          x: { type: 'integer', minimum: 0, maximum: 999 },
+          y: { type: 'integer', minimum: 0, maximum: 999 },
+          target: { type: 'string', minLength: 1, maxLength: 80 },
+        },
+        ['frame', 'x', 'y', 'target'],
+      ),
+      async run(args, signal) {
+        const coord = z.number().int().min(0).max(999)
+        const point = z
+          .strictObject({
+            frame: z.string().regex(/^[a-f0-9]{20}$/),
+            x: coord,
+            y: coord,
+            target: z.string().trim().min(1).max(80),
+          })
+          .parse(args)
+        const shot = visual
+        visual = undefined
+        if (
+          !shot ||
+          !last ||
+          last !== shot.observation ||
+          point.frame !== shot.frame ||
+          last.protectedFocus ||
+          fileManager.test(normalize(app))
+        )
+          throw Error('Fensterbild ist veraltet.')
+        const previous = last
+        last = undefined
+        const { x, y, width, height } = shot.window.bounds
+        const px = Math.floor(x + (width * point.x) / 1000),
+          py = Math.floor(y + (height * point.y) / 1000)
+        const restore = beforeInput?.({ x: px, y: py, width: 1, height: 1 })
+        try {
+          const check = async () => {
+            const live = await foreground(signal)
+            if (
+              live.title !== shot.window.title ||
+              JSON.stringify(live.bounds) !== JSON.stringify(shot.window.bounds)
+            )
+              throw Error('Fensterbild ist veraltet.')
+            return live
+          }
+          const current = await capture(await check(), signal)
+          if (current.frame !== point.frame) throw Error('Fensterbild ist veraltet.')
+          await check()
+          signal.throwIfAborted()
+          policy?.beforeClick(
+            app,
+            shot.window.title ?? '',
+            point.target,
+            [...previous.refs.values()].map((v) => v.node.value ?? ''),
+          )
+          await run(['mouse-click', '--xy=' + px + ',' + py, '--headed'], signal)
+          return done
+        } finally {
+          restore?.()
+        }
+      },
+    })
   if (guide) {
     tools.push({
       name: 'desktop_point',

@@ -356,8 +356,8 @@ function App() {
         <p>
           {gateway
             ? t(
-                'Halten und sprechen. Beim Loslassen transkribiert MAI 2.5 über Vercel und Glide startet den Auftrag. Freisprechen nutzt ElevenLabs.',
-                'Hold to talk. On release MAI 2.5 transcribes via Vercel and Glide starts the task. Hands-free uses ElevenLabs.',
+                'Halten und sprechen. Beim Loslassen transkribiert MAI 2.5 über Vercel und Glide startet den Auftrag. Freisprechen nutzt ElevenLabs. Luna prüft Aktionen und Ergebnisse mit Ziel und kurzen Fensterauszügen.',
+                'Hold to talk. On release MAI 2.5 transcribes via Vercel and Glide starts the task. Hands-free uses ElevenLabs. Luna reviews actions and results using your task and short window excerpts.',
               )
             : t(
                 'DeepSeek erhält Aufträge, sichtbare App-Namen und Inhalte der verwendeten Fenster. Glide führt Aktionen ohne Rückfrage aus.',
@@ -801,7 +801,10 @@ function App() {
                   checked={vision}
                   onChange={(e) => setVision(e.target.checked)}
                 />
-                {t('Fensterbilder an DeepSeek Flash senden', 'Send window images to DeepSeek Flash')}
+                {t(
+                  'Fensterbilder an Flash senden und Bildklicks erlauben',
+                  'Share window images with Flash and allow visual clicks',
+                )}
               </label>
             </div>
           )}

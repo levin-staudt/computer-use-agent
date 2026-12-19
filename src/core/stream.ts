@@ -22,7 +22,13 @@ const part = z.object({
 
 // DeepSeek attaches usage to the finish event. Release the reader immediately
 // at that boundary. Partial argument JSON is never an executable command.
-export async function readCompletion(response: Response, sample: InferenceSample, signal: AbortSignal) {
+export type StreamCall = { id: string; type: 'function'; function: { name: string; arguments: string } }
+export async function readCompletion(
+  response: Response,
+  sample: InferenceSample,
+  signal: AbortSignal,
+  start?: (call: StreamCall) => boolean,
+) {
   if (!response.headers.get('content-type')?.includes('text/event-stream')) {
     const text = await response.text()
     sample.responseBytes = Buffer.byteLength(text)
@@ -35,7 +41,8 @@ export async function readCompletion(response: Response, sample: InferenceSample
     void reader.cancel().catch(() => {})
   }
   signal.addEventListener('abort', abort, { once: true })
-  const calls: { id: string; type: 'function'; function: { name: string; arguments: string } }[] = []
+  const calls: StreamCall[] = []
+  let dispatched = false
   let pending = '',
     text = '',
     reasoning = '',
@@ -65,6 +72,8 @@ export async function readCompletion(response: Response, sample: InferenceSample
         reasoning += delta.reasoning_content ?? ''
         for (const t of delta.tool_calls ?? []) {
           if (t.index > calls.length) throw invalid()
+          if (dispatched && t.index === 0 && (t.function.name || t.function.arguments?.trim()))
+            throw invalid()
           const call = (calls[t.index] ??= {
             id: '',
             type: 'function',
@@ -75,7 +84,17 @@ export async function readCompletion(response: Response, sample: InferenceSample
           call.function.name += t.function.name ?? ''
           call.function.arguments += t.function.arguments ?? ''
         }
-        if (!finish_reason) continue
+        if (!finish_reason) {
+          const first = calls[0]
+          if (
+            !dispatched &&
+            calls.length === 1 &&
+            first.id &&
+            first.function.arguments.trimEnd().endsWith('}')
+          )
+            dispatched = start?.(first) ?? false
+          continue
+        }
         if ((finish_reason === 'tool_calls') !== !!calls.length) throw invalid()
         return {
           usage: frame.usage,

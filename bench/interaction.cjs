@@ -54,7 +54,14 @@ const wait = async (check, label) => {
   throw Error('Timed out waiting for ' + label)
 }
 let hold = false
+const reviews = []
 globalThis.fetch = async (url, init) => {
+  if (url === 'https://ai-gateway.vercel.sh/v1/decisions') {
+    const { model, questions } = JSON.parse(init.body)
+    const name = questions[0].name
+    reviews.push(name)
+    return Response.json({ model, answers: [{ type: 'predicate', name, probability: 1 }] })
+  }
   assert.equal(url, 'https://api.deepseek.com/chat/completions')
   const { messages, model, thinking, reasoning_effort } = JSON.parse(init.body)
   assert.equal(model, 'deepseek-v4-pro')
@@ -234,6 +241,7 @@ async function test(win) {
   await submit()
   await wait(() => run('!!document.querySelector(".status .success")'), 'verified click')
   assert.equal(output.split('confirmed').length, 2)
+  assert.deepEqual(reviews, ['action', 'complete'])
   await snap('result')
   console.log('Model selector, Escape, mouse takeover and foreground click without approval passed.')
 }

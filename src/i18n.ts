@@ -3,9 +3,18 @@ export type Language = 'de' | 'en'
 // The agent, desktop adapter and approval policy share canonical German messages.
 // Translate them only for display. User content and model replies are not a dictionary.
 const english: Record<string, string> = {
-  'Lokal': 'Local',
+  'Bildziel anklicken': 'Click visual target',
+  'Aktion prüfen': 'Review action',
+  'Aktion nicht unabhängig bestätigt.': 'Action could not be independently approved.',
+  'Ergebnis unabhängig prüfen': 'Verify outcome independently',
+  'Ergebnis nicht ausreichend belegt.': 'Insufficient evidence of completion.',
+  'Verbindung nach Aktionsstart unterbrochen. Zustand prüfen.':
+    'Connection lost after starting an action. Check the current state.',
+  'Fensterbild ist veraltet.': 'Window image is stale.',
+  Lokal: 'Local',
   'Sitzung konnte nicht geschlossen werden.': 'Could not close the desktop session.',
-  'Keine Sprache erkannt. Prüfe Mikrofon und Gateway.': 'No speech detected. Check your microphone and Gateway.',
+  'Keine Sprache erkannt. Prüfe Mikrofon und Gateway.':
+    'No speech detected. Check your microphone and Gateway.',
   'Aufnahme nach 45 Sekunden verworfen.': 'Recording discarded after 45 seconds.',
   'Datei bereits ausgewählt. Öffnen wurde nicht angefordert.':
     'File already selected. Opening it was not requested.',

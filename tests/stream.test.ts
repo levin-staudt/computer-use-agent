@@ -77,3 +77,125 @@ test('fragments, even with well formed arguments, cannot drive input on a trunca
   )
   assert.equal(executed, 0)
 })
+
+test('a complete window command starts before generation ends and cannot be replayed', async () => {
+  for (const interrupted of [false, true]) {
+    let calls = 0,
+      requests = 0
+    let finish!: () => void
+    const action = event({
+      tool_calls: [
+        {
+          index: 0,
+          id: 'a',
+          type: 'function',
+          function: { name: 'desktop_switch', arguments: '{"window":"w1"}' },
+        },
+      ],
+    })
+    const run = runAgent({
+      key: 'synthetic-key',
+      task: 'Zeig mir den Rechner.',
+      signal: AbortSignal.timeout(2000),
+      approve: async () => false,
+      emit: () => {},
+      tools: [
+        {
+          name: 'desktop_switch',
+          description: 'Switch',
+          parameters: {},
+          async run() {
+            calls++
+            finish()
+            return { text: 'Calculator', observed: true }
+          },
+        },
+      ],
+      async transport() {
+        if (++requests > 1) return sse(event({ content: 'OK' }, 'stop'))
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              finish = () =>
+                interrupted
+                  ? c.error(new TypeError('network'))
+                  : c.enqueue(new TextEncoder().encode(event({}, 'tool_calls')))
+              c.enqueue(new TextEncoder().encode(action))
+            },
+          }),
+          { headers: { 'content-type': 'text/event-stream' } },
+        )
+      },
+    })
+    if (interrupted) {
+      await assert.rejects(run)
+      assert.equal(requests, 1)
+    } else assert.equal(await run, 'OK')
+    assert.equal(calls, 1)
+  }
+})
+
+test('reviewed AX clicks may run before stream end, followed by one fresh verification', async () => {
+  let end!: () => void
+  const sequence: string[] = []
+  const start = event({
+    tool_calls: [
+      {
+        index: 0,
+        id: 'a',
+        type: 'function',
+        function: { name: 'desktop_click', arguments: '{"ref":"@abc:e1"}' },
+      },
+    ],
+  })
+  let requests = 0
+  await runAgent({
+    key: 'synthetic-key',
+    signal: AbortSignal.timeout(2000),
+    task: 'Bestätige den Test.',
+    initialWindow: 'Test button',
+    emit: () => {},
+    approve: async () => false,
+    review: async (kind) => {
+      sequence.push(kind)
+      return true
+    },
+    tools: [
+      {
+        name: 'desktop_click',
+        parameters: {},
+        description: 'Click',
+        run: async () => {
+          sequence.push('click')
+          end()
+          return { text: 'sent' }
+        },
+      },
+      {
+        name: 'desktop_snapshot',
+        parameters: {},
+        description: 'Check',
+        run: async () => {
+          sequence.push('snapshot')
+          return { observed: true, text: 'Confirmed' }
+        },
+      },
+    ],
+    transport: async () => {
+      if (++requests > 1) return sse(event({ content: 'OK' }, 'stop'))
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            end = () => {
+              sequence.push('generation done')
+              c.enqueue(new TextEncoder().encode(event({}, 'tool_calls')))
+            }
+            c.enqueue(new TextEncoder().encode(start))
+          },
+        }),
+        { headers: { 'content-type': 'text/event-stream' } },
+      )
+    },
+  })
+  assert.deepEqual(sequence, ['action', 'click', 'generation done', 'snapshot', 'complete'])
+})

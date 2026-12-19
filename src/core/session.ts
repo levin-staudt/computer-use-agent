@@ -10,7 +10,14 @@ const observation = [
   'desktop_screenshot',
 ]
 const guide = new Set([...observation, 'desktop_point'])
-const drive = new Set([...observation, 'desktop_open', 'desktop_click', 'desktop_type', 'desktop_press'])
+const drive = new Set([
+  ...observation,
+  'desktop_open',
+  'desktop_visual_click',
+  'desktop_click',
+  'desktop_type',
+  'desktop_press',
+])
 
 export function permitted(tools: Tool[], mode: RunMode) {
   const allowed = mode === 'guide' ? guide : drive

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { assessAction, DECISION_MODEL, eligibleAction } from '../src/core/decisions'
+import { reviewer, assessAction, DECISION_MODEL, eligibleAction } from '../src/core/decisions'
 
 const key = 'synthetic-key'
 const task = 'Berechne 17 mal 23 im Taschenrechner'
@@ -133,4 +133,29 @@ test('stopping a run preempts all approval paths even if a late answer is positi
   await assert.rejects(assessAction(key, task, action, ctl.signal), { name: 'AbortError' })
   await assert.rejects(assessAction(key, task, action, ctl.signal), { name: 'AbortError' })
   assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('the independent reviewer rejects secret-bearing actions, weak scores and service failure', async (t) => {
+  const judge = reviewer(key, task, active)
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      model: DECISION_MODEL,
+      answers: [{ name: 'action', type: 'predicate', probability: 0.92 }],
+    }),
+  )
+  assert.equal(await judge('action', 'Calculator\npassword: test'), false)
+  assert.equal(fetch.mock.callCount(), 0)
+  assert.equal(await judge('action', 'Calculator\nClick 1'), true)
+  assert.equal(await judge('complete', 'Calculator'), false)
+  fetch.mock.mockImplementation(async () =>
+    Response.json({
+      model: DECISION_MODEL,
+      answers: [{ name: 'complete', type: 'predicate', probability: 0.3 }],
+    }),
+  )
+  assert.equal(await judge('complete', 'Calculator'), false)
+  fetch.mock.mockImplementation(async () => {
+    throw new Error('unavailable')
+  })
+  assert.equal(await judge('action', 'Calculator'), false)
 })

@@ -105,6 +105,7 @@ async function start(input: unknown): Promise<Result> {
     clearMarker()
     return await engine.run(input, controller.signal, {
       key: () => getKey(),
+      gateway: () => getKey(true),
       progress,
       point: showMarker,
       observe: observeWindow,

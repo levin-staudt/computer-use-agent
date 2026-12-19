@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { reviewer } from '../core/decisions'
 import { runAgent } from '../core/agent'
 import { beginComputer, type Marker } from '../core/desktop'
 import { Conversation, permitted, taskPolicy } from '../core/session'
@@ -18,6 +19,7 @@ const request = z.strictObject({
 })
 
 interface Host {
+  gateway?(): Promise<string>
   key(): Promise<string>
   progress(event: Progress): void
   point?(marker: Marker, language: Language): void | Promise<void>
@@ -104,16 +106,17 @@ export class Glide {
           language === 'en' ? 'The app is open and in front.' : 'Die App ist geöffnet und im Vordergrund.'
       } else {
         routeEvent(false)
-        const key = await host.key()
+        const [key, gateway] = await Promise.all([host.key(), guide ? undefined : host.gateway?.()])
         signal.throwIfAborted()
         if (!key) throw Error('DeepSeek-API-Schlüssel fehlt.')
         message = await runAgent({
           key,
+          review: gateway ? reviewer(gateway, task, signal) : undefined,
           model,
           reasoning,
           task,
           language,
-          tools,
+          tools: tools.filter((t) => t.name !== 'desktop_visual_click' || (gateway && vision)),
           signal,
           emit,
           history: turn.history,
@@ -140,13 +143,11 @@ export class Glide {
       }
     } finally {
       frames?.close()
-      await desktop
-        ?.close()
-        .catch(() =>
-          host.progress({
-            entry: { kind: 'warning', text: 'Sitzung konnte nicht geschlossen werden.', ms: elapsed() },
-          }),
-        )
+      await desktop?.close().catch(() =>
+        host.progress({
+          entry: { kind: 'warning', text: 'Sitzung konnte nicht geschlossen werden.', ms: elapsed() },
+        }),
+      )
       this.active = false
     }
   }

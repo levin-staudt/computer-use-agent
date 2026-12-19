@@ -21,6 +21,7 @@ export interface Step {
 export type DeepSeekModel = 'deepseek-flash' | 'deepseek-v4-pro'
 export type Reasoning = 'off' | 'low' | 'high' | 'max'
 export interface AgentOptions {
+  review?: import('./decisions').Review
   model?: DeepSeekModel
   reasoning?: Reasoning
   language?: Language

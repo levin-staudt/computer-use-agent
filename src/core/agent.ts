@@ -1,4 +1,4 @@
-import { readCompletion } from './stream'
+import { readCompletion, type StreamCall } from './stream'
 import { windowState } from './observation'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
@@ -39,6 +39,7 @@ const labels: Record<string, string> = {
   desktop_point: 'Element markieren',
   desktop_snapshot: 'Fenster auslesen',
   desktop_screenshot: 'Fensterbild auswerten',
+  desktop_visual_click: 'Bildziel anklicken',
   desktop_click: 'Element anklicken',
   desktop_type: 'Text eingeben',
   desktop_press: 'Taste drücken',
@@ -68,7 +69,11 @@ ${response}`
 }
 
 // Keep the API key only in the authorization header. Never surface provider bodies or transport errors.
-async function complete(options: AgentOptions, messages: Message[]) {
+async function complete(
+  options: AgentOptions,
+  messages: Message[],
+  startTool: (call: StreamCall) => boolean,
+) {
   const { signal, key, tools, emit } = options
   const effort = options.reasoning === 'off' ? undefined : options.reasoning
   const body = JSON.stringify({
@@ -88,6 +93,7 @@ async function complete(options: AgentOptions, messages: Message[]) {
   })
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted()
+    let dispatched = false
     const timeout = AbortSignal.timeout(45_000)
     const start = performance.now()
     const sample: InferenceSample = { durationMs: 0, requestBytes: Buffer.byteLength(body) }
@@ -100,7 +106,10 @@ async function complete(options: AgentOptions, messages: Message[]) {
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       })
       if (response.ok) {
-        const data = await readCompletion(response, sample, AbortSignal.any([signal, timeout]))
+        const data = await readCompletion(response, sample, AbortSignal.any([signal, timeout]), (call) => {
+          dispatched = startTool(call)
+          return dispatched
+        })
         const received = performance.now()
         sample.durationMs = received - start
         const parsed = reply.safeParse(data?.choices?.[0])
@@ -133,6 +142,7 @@ async function complete(options: AgentOptions, messages: Message[]) {
       }
     } catch (error) {
       signal.throwIfAborted()
+      if (dispatched) throw new Error('Verbindung nach Aktionsstart unterbrochen. Zustand prüfen.')
       if (timeout.aborted) throw new Error('DeepSeek hat nicht rechtzeitig geantwortet.')
       if (error instanceof SyntaxError) throw new Error('Unlesbare Antwort von DeepSeek.')
       if (!(error instanceof TypeError)) throw error
@@ -201,17 +211,49 @@ export async function runAgent(options: AgentOptions): Promise<string> {
     messages[0].content +=
       '\nDer Nutzer nennt sein Ziel, du entscheidest über die Bedienung. Die erste Beobachtung ist eine Fensterliste. Wähle mit desktop_switch das passende Fenster. Nutze desktop_open für fehlende Apps. Bei Dialogen oder Fokuswechsel die Fensterliste aktualisieren und das passende Fenster neu wählen. Nutze pro Schritt nur ein Werkzeug. Das Öffnen eines Fensters beweist keinen weitergehenden Auftrag. Bei unklaren Zielen frage nach. Bei Fragen ohne Desktopbezug direkt antworten. Keine Passwortmanager, Terminals oder Entwicklerkonsolen verwenden. Zum Auffinden einer vorhandenen Datei genügt es, sie im Dateimanager sichtbar zu markieren. Öffnen, Bearbeiten oder erneutes Herunterladen nur auf Wunsch. Nutze die native Suche bei unbekanntem Speicherort. Bei Problemen wechsle die Strategie, statt denselben Ablauf zu wiederholen.'
   }
+  if (tools.some((t) => t.name === 'desktop_visual_click'))
+    messages[0].content +=
+      '\nBildklicks nur ohne passenden Elementverweis. Vor jedem Bildklick desktop_screenshot aufrufen. Ausschließlich die zurückgegebene frame-ID und die dazugehörigen Bildkoordinaten verwenden. Keine IDs erfinden.'
   const registry = new Map(tools.map((tool) => [tool.name, tool]))
   let calls = 0
   let failures = 0
   let verified = false
   let pendingDesktop = false
   let lastWindow = options.initialWindow && windowState(options.initialWindow)
+  let observedText = options.initialWindow
   let unchangedSince: string | undefined
+  const evidence: string[] = []
   function observe(text: string) {
+    observedText = text
     lastWindow = windowState(text)
+    evidence.push(lastWindow.slice(0, 2000))
+    if (evidence.length > 3) evidence.shift()
     if (lastWindow !== unchangedSince) unchangedSince = undefined
   }
+  async function reviewInput(name: string, args: Args) {
+    if (options.review) {
+      emit({ kind: 'plan', text: 'Aktion prüfen' })
+      const related = observedText
+        ?.split('\n')
+        .filter(
+          (line, i) =>
+            i === 0 ||
+            line.startsWith('Window title:') ||
+            line.includes('"focused"') ||
+            (typeof args.ref === 'string' && line.startsWith('["' + args.ref + '"')),
+        )
+        .slice(0, 5)
+        .join('\n')
+      const proposed = JSON.stringify({ name, args })
+      if (
+        proposed.length > 4400 ||
+        !(await options.review('action', (related ?? '').slice(0, 1400) + '\n' + proposed))
+      )
+        throw Error('Aktion nicht unabhängig bestätigt.')
+      signal.throwIfAborted()
+    }
+  }
+  let explicitFrame: string | undefined
   let prompted = false
   const english = options.language === 'en'
   const redact = (value: string) => value.replaceAll(key, english ? '[hidden]' : '[verborgen]')
@@ -221,7 +263,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
   for (let turn = 0; turn < (computer ? 36 : 18); turn++) {
     signal.throwIfAborted()
     emit({ kind: 'plan', text: turn ? 'Ergebnis auswerten' : 'Auftrag verstehen' })
-    const frame = options.takeFrame?.()
+    const frame = explicitFrame ? undefined : options.takeFrame?.()
     if (frame) {
       for (const msg of messages) {
         if (Array.isArray(msg.content)) msg.content = 'Früheres Fensterbild entfernt.'
@@ -234,7 +276,56 @@ export async function runAgent(options: AgentOptions): Promise<string> {
         ],
       })
     }
-    const response = await complete(options, messages)
+    // Start window commands and independently reviewed AX clicks during generation.
+    // Never dispatch edits from partial arguments or retry an already started effect.
+    const earlyStop = new AbortController()
+    let early: { id: string; result: Promise<{ value: ToolResult } | { error: unknown }> } | undefined
+    let response: Awaited<ReturnType<typeof complete>>
+    try {
+      response = await complete(options, messages, (call) => {
+        const tool = registry.get(call.function.name)
+        if (
+          early ||
+          !tool ||
+          tool.approval ||
+          calls >= (computer ? 64 : 36) ||
+          !(
+            ['desktop_switch', 'desktop_open'].includes(tool.name) ||
+            (tool.name === 'desktop_click' && options.review && !pendingDesktop && observedText)
+          )
+        )
+          return false
+        let args: Args
+        try {
+          args = JSON.parse(call.function.arguments)
+        } catch {
+          return false
+        }
+        const valid =
+          tool.name === 'desktop_click'
+            ? z.strictObject({ ref: z.string().regex(/^@[a-zA-Z0-9_-]{3,64}:e[1-9]\d{0,9}$/) })
+            : tool.name === 'desktop_switch'
+              ? z.strictObject({ window: z.string().regex(/^w[1-9]\d*$/) })
+              : z.strictObject({ app: z.string().regex(/^[A-Za-z]+$/) })
+        if (!valid.safeParse(args).success) return false
+        const work = (async () => {
+          if (tool.name === 'desktop_click') await reviewInput(tool.name, args)
+          return perform(tool, args, { ...options, signal: AbortSignal.any([signal, earlyStop.signal]) })
+        })()
+        early = {
+          id: call.id,
+          result: work.then(
+            (value) => ({ value }),
+            (error) => ({ error }),
+          ),
+        }
+        return true
+      })
+    } catch (error) {
+      earlyStop.abort()
+      await early?.result
+      throw error
+    }
     signal.throwIfAborted()
     const requests = response.tool_calls ?? []
     // Thinking with tools requires replay on every turn, including verification prompts.
@@ -248,7 +339,13 @@ export async function runAgent(options: AgentOptions): Promise<string> {
       if (errorPrefix.test(answer))
         throw new Error(answer.replace(errorPrefix, '').trim() || 'Aufgabe nicht abgeschlossen.')
       const result = answer.replace(answerPrefix, '')
-      const confirmed = verified && !pendingDesktop && unchangedSince === undefined
+      let confirmed = verified && !pendingDesktop && unchangedSince === undefined
+      if (confirmed && result && options.review && !options.guide) {
+        emit({ kind: 'plan', text: 'Ergebnis unabhängig prüfen' })
+        confirmed = evidence.length > 0 && (await options.review('complete', evidence.join('\n---\n')))
+        signal.throwIfAborted()
+        if (!confirmed) emit({ kind: 'warning', text: 'Ergebnis nicht ausreichend belegt.' })
+      }
       if (result && (confirmed || (!calls && answerPrefix.test(answer)))) return result
       if (prompted) throw new Error('Das Ergebnis konnte nicht bestätigt werden.')
       prompted = true
@@ -278,13 +375,23 @@ export async function runAgent(options: AgentOptions): Promise<string> {
       verified = false
       const { name, arguments: raw } = call.function
       const tool = registry.get(name)
-      const changesDesktop = name === 'desktop_click' || name === 'desktop_type' || name === 'desktop_press'
+      const changesDesktop =
+        name === 'desktop_visual_click' ||
+        name === 'desktop_click' ||
+        name === 'desktop_type' ||
+        name === 'desktop_press'
       let approval: string | undefined
       let args: Args
       try {
         if (!tool) throw new Error('Werkzeug nicht verfügbar.')
         if (changesDesktop && pendingDesktop) throw new Error('Zuerst den Fensterzustand erneut prüfen.')
         args = z.record(z.string(), z.unknown()).parse(JSON.parse(raw))
+        if (
+          name === 'desktop_visual_click' &&
+          (!explicitFrame || args.frame !== explicitFrame || !options.review)
+        )
+          throw Error('Fensterbild ist veraltet.')
+        explicitFrame = undefined
         approval = tool.approval?.(args)
       } catch {
         respond('Werkzeug oder Argumente ungültig. Prüfe das Schema und den aktuellen Zustand.')
@@ -296,6 +403,11 @@ export async function runAgent(options: AgentOptions): Promise<string> {
       }
 
       if (approval !== undefined) await confirm(options, approval)
+      if (changesDesktop && early?.id !== call.id) await reviewInput(name, args)
+      if (early && call.id === early.id && name === 'desktop_click') {
+        const checked = await early.result
+        if ('error' in checked) throw checked.error
+      }
       try {
         if (changesDesktop) {
           pendingDesktop = true
@@ -303,7 +415,13 @@ export async function runAgent(options: AgentOptions): Promise<string> {
         }
         // Compare like with like. Dropping static text from a full snapshot is not a UI change.
         if (unchangedSince !== undefined && name === 'desktop_snapshot') args.includeText = true
-        const result = await perform(tool, args, options)
+        let result: ToolResult
+        if (early && call.id === early.id) {
+          const prior = await early.result
+          early = undefined
+          if ('error' in prior) throw prior.error
+          result = prior.value
+        } else result = await perform(tool, args, options)
         if (name === 'desktop_switch' || name === 'desktop_open' || name === 'desktop_windows') skip = true
         let text = result.text
         verified = result.observed === true
@@ -324,6 +442,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
             result.image.length > 32 * 1024 * 1024
           )
             throw new Error('Fensterbild nicht freigegeben oder ungültig.')
+          if (name === 'desktop_screenshot') explicitFrame = result.text.match(/frame=([a-f0-9]{20})$/)?.[1]
           image = result.image
           skip = true
         }

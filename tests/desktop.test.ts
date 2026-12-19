@@ -507,3 +507,40 @@ test('revealing a file cannot activate a selected document or repeat a download'
   )
   assert.doesNotThrow(() => reveal.beforeClick('chrome', 'Notizbuch', 'Next', []))
 })
+
+test('visual clicks require a fresh exact frame, stable geometry and visible input', async () => {
+  let frame = 'iVBORw0KGgoAAAAA',
+    window = { ...w }
+  const actions: string[][] = []
+  const tools = desktopTools('TextEdit', async (argv) => {
+    if (argv[0] === 'list-windows') return [window]
+    if (argv[0] === 'snapshot') return { ...fixture, tree: { role: 'canvas' } }
+    if (argv[0] === 'screenshot') return { format: 'png', data: frame }
+    if (argv[0] === 'mouse-click') actions.push(argv)
+    return {}
+  })
+  const run = (name: string, args: Args = {}) =>
+    tools.find((t) => t.name === 'desktop_' + name)!.run(args, signal)
+  await run('snapshot')
+  const capture = async () => ({
+    frame: (await run('screenshot')).text.match(/frame=([a-f0-9]+)/)![1],
+    x: 500,
+    y: 500,
+    target: 'Karte',
+  })
+  const point = await capture()
+  await assert.rejects(run('visual_click', { ...point, x: 1000 }))
+  frame += 'BBBB'
+  await assert.rejects(run('visual_click', point))
+  await run('snapshot')
+  const moved = await capture()
+  window = { ...window, bounds: { ...window.bounds, x: 20 } }
+  await assert.rejects(run('visual_click', moved))
+  assert.equal(actions.length, 0)
+  window = { ...w }
+  await run('snapshot')
+  const ok = await capture()
+  await run('visual_click', ok)
+  await assert.rejects(run('visual_click', ok))
+  assert.deepEqual(actions, [['mouse-click', '--xy=-110,300', '--headed']])
+})
