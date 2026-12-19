@@ -3,6 +3,10 @@ export type Language = 'de' | 'en'
 // The agent, desktop adapter and approval policy share canonical German messages.
 // Translate them only for display. User content and model replies are not a dictionary.
 const english: Record<string, string> = {
+  'Lokal': 'Local',
+  'Sitzung konnte nicht geschlossen werden.': 'Could not close the desktop session.',
+  'Keine Sprache erkannt. Prüfe Mikrofon und Gateway.': 'No speech detected. Check your microphone and Gateway.',
+  'Aufnahme nach 45 Sekunden verworfen.': 'Recording discarded after 45 seconds.',
   'Datei bereits ausgewählt. Öffnen wurde nicht angefordert.':
     'File already selected. Opening it was not requested.',
   'Download bereits ausgelöst. Ergebnis prüfen.': 'Download already requested. Check the result.',

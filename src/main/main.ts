@@ -1,31 +1,37 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, screen, session } from 'electron'
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
-import { z } from 'zod'
+import { transcribeClip } from './clip'
+import { Glide } from '../cli/runtime'
 import { EmergencyKey } from './emergency'
 import { trackAvoidance } from './avoidance'
 import { checkInterface } from './smoke'
 import type { Language } from '../i18n'
-import { Transcription } from './transcription'
-import { Conversation, mouseMoved, permitted, taskPolicy } from '../core/session'
+import type { Transcription } from './transcription'
+import { mouseMoved } from '../core/session'
 import { clearMarker, showMarker } from './overlay'
 import { observeWindow } from './frames'
-import { runAgent } from '../core/agent'
-import { desktopStatus, beginComputer } from '../core/desktop'
+import { desktopStatus } from '../core/desktop'
 import { forgetKey, getKey, importKey, saveKey } from './vault'
 import type { Progress, Result, Settings } from '../shared'
+
+// The floating controls need little compositing. Allow opting into hardware
+// rendering on Linux; keep the other platforms' native defaults.
+if (process.platform === 'linux' && process.env.GLIDE_HARDWARE_ACCELERATION !== '1')
+  app.disableHardwareAcceleration()
 
 const smoke = process.argv.includes('--smoke-test')
 const bench = process.argv.includes('--bench-live')
 const resources = process.argv.includes('--bench-resources')
 const gatewayImport = process.argv.includes('--import-gateway-key')
 const keyImport = gatewayImport || process.argv.includes('--import-key')
-const conversation = new Conversation()
-const downloads = new Set<string>()
+const engine = new Glide()
 let stream: Transcription | undefined
 let generation = 0
+let clip: AbortController | undefined
 
 function mute() {
+  clip?.abort()
   generation++
   stream?.close()
   stream = undefined
@@ -36,6 +42,8 @@ async function listen(language: Language) {
   try {
     const key = await getKey(true)
     if (!key || token !== generation) return false
+    const { Transcription } = await import('./transcription')
+    if (token !== generation) return false
     const client = new Transcription(
       key,
       (event) => {
@@ -68,20 +76,9 @@ const emergency = new EmergencyKey(globalShortcut, haltAll, (key) => {
 })
 let running: AbortController | undefined
 let speech: Worker | undefined
-let speechIdle: NodeJS.Timeout | undefined
 let transcribing = false
 let toggle = false
 let halt = false
-const request = z.strictObject({
-  language: z.enum(['de', 'en']).default('de'),
-  task: z.string().trim().min(1).max(4000),
-  model: z.enum(['deepseek-v4-pro', 'deepseek-flash']),
-  reasoning: z.enum(['off', 'low', 'high', 'max']),
-  mode: z.enum(['guide', 'drive']),
-  vision: z.boolean(),
-  followUp: z.boolean(),
-})
-
 function stop() {
   clearMarker()
   running?.abort()
@@ -95,121 +92,57 @@ function progress(event: Progress) {
   if (!win.isDestroyed()) win.webContents.send('progress', event)
 }
 async function start(input: unknown): Promise<Result> {
-  const started = Date.now()
-  const elapsed = () => Date.now() - started
   if (running) return { status: 'error', message: 'Ein Auftrag läuft bereits.', ms: 0 }
+  const started = Date.now()
   const controller = new AbortController()
   running = controller
   emergency.set('task', true)
-  const { signal } = controller
-  let desktop: Awaited<ReturnType<typeof beginComputer>> | undefined
-  let frames: ReturnType<typeof observeWindow> | undefined
   let watch: NodeJS.Timeout | undefined
   const timeout = setTimeout(haltAll, 5 * 60_000)
+  let driving = false
+  let cursor = screen.getCursorScreenPoint()
   try {
-    const parsed = request.safeParse(input)
-    if (!parsed.success) throw new Error('Ungültiger Auftrag oder Modellwahl.')
-    const { task, model, reasoning, mode, vision, followUp, language } = parsed.data
     clearMarker()
-    if (!followUp) downloads.clear()
-    const turn = conversation.begin('desktop', task, followUp)
-    const emit = (step: import('../core/types').Step) => progress({ entry: { ...step, ms: elapsed() } })
-    const guide = mode === 'guide'
-    const key = await getKey()
-    if (!key) throw new Error('DeepSeek-API-Schlüssel fehlt.')
-    let initialWindow: string | undefined
-    let tools: import('../core/types').Tool[] = []
-    let driving = false
-    let cursor = screen.getCursorScreenPoint()
-    try {
-      signal.throwIfAborted()
-      if (!guide) avoidance = trackAvoidance(win, screen)
-      desktop = await beginComputer(
-        signal,
-        undefined,
-        guide ? (marker) => showMarker(marker, language) : undefined,
-        (bounds) => {
-          driving = true
-          const release = avoidance?.beforeAction(bounds)
-          return () => {
-            release?.()
-            cursor = screen.getCursorScreenPoint()
-            driving = false
-          }
-        },
-        (name) => {
-          emit({ kind: 'action', text: 'Fenster lesen · ' + name })
-          frames?.close()
-          const capture = tools.find((t) => t.name === 'desktop_screenshot')
-          if (vision && capture)
-            frames = observeWindow(capture, signal, (text) => emit({ kind: 'warning', text }))
-        },
-        taskPolicy(task, downloads),
-      )
-      tools = permitted(desktop.tools, mode).filter((t) => vision || t.name !== 'desktop_screenshot')
-      emit({ kind: 'action', text: 'Fenster suchen' })
-      initialWindow = (await tools.find((t) => t.name === 'desktop_windows')!.run({}, signal)).text
-      if (!guide)
+    return await engine.run(input, controller.signal, {
+      key: () => getKey(),
+      progress,
+      point: showMarker,
+      observe: observeWindow,
+      beforeInput(bounds) {
+        driving = true
+        const release = avoidance?.beforeAction(bounds)
+        return () => {
+          release?.()
+          cursor = screen.getCursorScreenPoint()
+          driving = false
+        }
+      },
+      ready(mode) {
+        if (mode === 'guide') return
+        avoidance = trackAvoidance(win, screen)
         watch = setInterval(() => {
           const next = screen.getCursorScreenPoint()
           if (!driving && mouseMoved(cursor, next)) {
-            emit({ kind: 'warning', text: 'Maus bewegt · Auftrag gestoppt' })
+            progress({
+              entry: { kind: 'warning', text: 'Maus bewegt · Auftrag gestoppt', ms: Date.now() - started },
+            })
             haltAll()
           }
           cursor = next
         }, 60)
-    } catch (error) {
-      signal.throwIfAborted()
-      // Keep plain questions available if the OS denies desktop access.
-      tools = []
-      const text = error instanceof Error ? error.message : 'agent-desktop nicht erreichbar'
-      emit({ kind: 'warning', text })
-      initialWindow = 'Desktop nicht verfügbar: ' + text
-    }
-    const message = await runAgent({
-      key,
-      model,
-      reasoning,
-      task,
-      language,
-      tools,
-      signal,
-      emit,
-      history: turn.history,
-      guide,
-      initialWindow,
-      takeFrame: () => frames?.take(),
-      approve: async () => true,
+      },
     })
-    signal.throwIfAborted()
-    turn.finish(message)
-    return { status: 'done', message, ms: elapsed() }
-  } catch (error) {
-    if (signal.aborted)
-      return {
-        status: 'stopped',
-        message: 'Auftrag gestoppt. Bisherige Änderungen bleiben erhalten.',
-        ms: elapsed(),
-      }
-    return {
-      status: 'error',
-      message: error instanceof Error ? error.message : 'Auftrag fehlgeschlagen.',
-      ms: elapsed(),
-    }
   } finally {
     avoidance?.stop()
     avoidance = undefined
     emergency.set('task', false)
     clearTimeout(timeout)
     clearInterval(watch)
-    frames?.close()
-    await desktop?.close().catch(() => console.warn('Sitzung konnte nicht geschlossen werden.'))
     running = undefined
   }
 }
 
 function cancelSpeech() {
-  clearTimeout(speechIdle)
   void speech?.terminate()
   speech = undefined
 }
@@ -222,18 +155,11 @@ function transcribe(samples: Float32Array, language: Language): Promise<string> 
   )
     return Promise.resolve('')
   return new Promise((resolve) => {
-    clearTimeout(speechIdle)
-    const worker =
-      speech ??
-      new Worker(join(__dirname, 'speech.cjs'), {
-        workerData: { cache: join(app.getPath('userData'), 'speech') },
-        env: {},
-        execArgv: [],
-      })
-    if (!speech)
-      worker.on('error', () => {
-        if (speech === worker) cancelSpeech()
-      })
+    const worker = new Worker(join(__dirname, 'speech.cjs'), {
+      workerData: { cache: join(app.getPath('userData'), 'speech') },
+      env: {},
+      execArgv: [],
+    })
     speech = worker
     transcribing = true
     const failed = () => finish('')
@@ -243,10 +169,7 @@ function transcribe(samples: Float32Array, language: Language): Promise<string> 
       worker.off('error', failed)
       worker.off('exit', failed)
       transcribing = false
-      if (speech === worker) {
-        if (text) speechIdle = setTimeout(cancelSpeech, 60_000)
-        else cancelSpeech()
-      }
+      if (speech === worker) cancelSpeech()
       resolve(text)
     }
     const timer = setTimeout(() => finish(''), 150000)
@@ -271,14 +194,26 @@ function setupIpc() {
     }),
   )
   const languageOf = (language: unknown) => (language === 'en' ? 'en' : 'de')
+  ipcMain.on('clip-cancel', () => clip?.abort())
+  ipcMain.handle('clip', async (_, samples) => {
+    if (stream || (clip && !clip.signal.aborted)) return ''
+    const controller = new AbortController()
+    clip = controller
+    try {
+      return await transcribeClip(samples, await getKey(true), controller.signal)
+    } catch {
+      return ''
+    } finally {
+      if (clip === controller) clip = undefined
+    }
+  })
   ipcMain.handle('live-open', (_, language) => listen(languageOf(language)))
   ipcMain.on('audio-active', (_, active) => emergency.set('audio', active === true))
   ipcMain.on('audio', (_, samples) => stream?.push(samples))
   ipcMain.on('live-close', mute)
   ipcMain.on('clear-marker', clearMarker)
   ipcMain.on('clear', () => {
-    conversation.clear()
-    downloads.clear()
+    engine.clear()
     clearMarker()
   })
   ipcMain.handle('key', async (_, value, gateway = false) => {
@@ -348,8 +283,7 @@ async function createWindow() {
   })
   contents.on('did-start-loading', () => {
     haltAll()
-    conversation.clear()
-    downloads.clear()
+    engine.clear()
   })
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     callback(

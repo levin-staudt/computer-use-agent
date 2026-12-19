@@ -7,6 +7,8 @@
   "type": "module",
   "main": "dist/main.cjs",
   "scripts": {
+    "build:cli": "node build-cli.mjs",
+    "cli": "node release/cli/glide.cjs",
     "start": "npm run build && node launch.mjs",
     "build": "npm run check && vite build --base=./ && node build.mjs",
     "check": "tsc --noEmit",

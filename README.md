@@ -1,10 +1,24 @@
 # Glide
 
-Schwebender Desktop-Assistent mit Electron, React, TypeScript, DeepSeek und der nativen Rust-CLI agent-desktop 1.4.1. Unter „Einstellungen“ → „Sprache“ kannst du zwischen Deutsch und Englisch wechseln. Glide merkt sich die Auswahl für Oberfläche, Antworten, Diktat und Live-Sprache. Es gibt keinen lokalen Webserver.
+Glide ist eine Desktop-CLI mit optionaler schwebender Electron-Oberfläche. Beide verwenden dieselbe TypeScript-Laufzeit und den nativen Rust-Treiber agent-desktop 1.4.1. Unter „Einstellungen“ → „Sprache“ kannst du zwischen Deutsch und Englisch wechseln. Glide merkt sich die Auswahl für Oberfläche, Antworten, Diktat und Live-Sprache. Es gibt keinen lokalen Webserver.
 
 [Performance-Verlauf nach Commit](perf/README.md) · [DeepSeek-Modellvergleich](bench/models.md) · [Benchmark-Anleitung](bench/README.md) · [PDF-Praxistest](bench/fixtures/README.md) · [Vergleich mit Skydive](agents/skydive.md)
 
-## Start
+## CLI ohne Electron
+
+Der CLI-Build erstellt ein eigenes Paket unter `release/cli/`. Nur der Build benötigt die Entwicklungsabhängigkeiten. Die Laufzeit braucht Node.js 24 und den nativen Treiber. Auf der Zielplattform mit einer grafischen Sitzung installieren.
+
+```sh
+npm run build:cli
+npm pack ./release/cli --pack-destination release
+npm install --global ./release/glide-desktop-cli-0.2.0.tgz
+glide "Öffne bitte den Taschenrechner."
+glide --json --model auto --language en "Show me my shopping list."
+```
+
+Der erste Auftrag funktioniert lokal ohne Schlüssel. Für geplante Aufträge liest die CLI `DEEPSEEK_API_KEY` aus der Umgebung. `--json` schreibt pro Zeile ein Ereignis. `--guide` liefert Hinweise und Positionsdaten, `--vision` aktiviert Fensterbilder mit Flash. Die CLI beendet sich nach einem Auftrag. Bei Terminalfokus stoppen Esc oder Strg+C den Lauf. Von außen sind SIGINT und SIGTERM möglich. Der globale Not-Aus, Mausübernahme, Overlay, Sprache und der verschlüsselte Schlüsselspeicher gehören zur App. Der native Treiber benötigt eine zugängliche grafische Sitzung und die jeweiligen Betriebssystemrechte. In Boat wurde Linux mit X11 getestet.
+
+## App starten
 
 Für Coding-Agenten gilt [AGENTS.md](AGENTS.md). Alle Builds und Tests laufen in der persönlichen Boat-VM. Die folgenden Befehle gelten innerhalb der Entwicklungsumgebung. Die [Anleitung für Boat](agents/skills/benchmarks.md) beschreibt den Abgleich mit Git und die Desktop-Sitzung.
 
@@ -17,15 +31,16 @@ npm start
 
 Beim ersten Start den eigenen DeepSeek-Schlüssel in den Einstellungen eingeben. Glide speichert ihn über Electron safeStorage verschlüsselt im Benutzerprofil außerhalb des Repositories. Unter Linux ist dafür ein unterstützter Schlüsselspeicher nötig. Alternativ wird DEEPSEEK_API_KEY aus der Umgebung des Prozesses gelesen. Ein gesetzter Umgebungswert hat Vorrang. Für einen Import über eine sichere Dateiumleitung gibt es nach dem Build auch `node launch.mjs --import-key < /pfad/zur/geschützten/datei`.
 
-Die Kopfzeile zeigt das aktive Modell und die Denkstufe. Ein Klick öffnet den Wechsel zwischen DeepSeek V4 Pro und Flash sowie aus, niedrig, hoch oder maximal. Voreingestellt ist V4 Pro mit niedriger Denkstufe. Glide speichert die Auswahl lokal. Im Protokoll bleibt die Auswahl des letzten Laufs sichtbar. Für die optionalen Live-Funktionen gibt es einen getrennten Vercel-AI-Gateway-Schlüssel in den Einstellungen. Alternativ unterstützt Glide `AI_GATEWAY_API_KEY` oder nach dem Build `node launch.mjs --import-gateway-key < /pfad/zur/geschützten/datei`. Schlüssel nur über sichere Eingaben übermitteln.
+Die Kopfzeile zeigt das aktive Modell und die Denkstufe. Ein Klick öffnet den Wechsel zwischen DeepSeek V4 Pro und Flash sowie aus, niedrig, hoch oder maximal. Neue Profile verwenden Auto. Eindeutige App-Starts werden lokal ausgeführt. Auto wählt Flash für einfache Befehle und V4 Pro für komplexere Aufgaben. Bei Bildfreigabe wird Flash verwendet. Die Kopfzeile zeigt während des Laufs die tatsächliche Wahl. Glide speichert die Auswahl lokal. Im Protokoll bleibt die Auswahl des letzten Laufs sichtbar. Für die optionalen Live-Funktionen gibt es einen getrennten Vercel-AI-Gateway-Schlüssel in den Einstellungen. Alternativ unterstützt Glide `AI_GATEWAY_API_KEY` oder nach dem Build `node launch.mjs --import-gateway-key < /pfad/zur/geschützten/datei`. Schlüssel nur über sichere Eingaben übermitteln.
 
 ## Live und Führung
 
 - Einfach das Ziel nennen. Glide erkennt sichtbare Fenster, kann zwischen ihnen wechseln und eine Auswahl gängiger grafischer Programme starten. Die Auswahl der Startprogramme ist je Betriebssystem in [desktop.ts](src/core/desktop.ts) definiert. Andere unterstützte Apps lassen sich bedienen, wenn sie geöffnet sind.
 - „Zeigen“ kann Fenster in den Vordergrund holen, lesen und Elemente markieren. Es tippt und klickt nicht. Das Overlay verschwindet nach zwölf Sekunden oder über „Markierung aus“.
 - „Ausführen“ arbeitet sofort und ohne Bestätigungsdialoge über die sichtbare Oberfläche. Folgeaufträge können sich auf frühere Ergebnisse und andere Apps beziehen. „Neuer Auftrag“ löscht den Gesprächskontext. Glide hält die letzten fünf Aufträge und kurze Ergebniszusammenfassungen im Speicher.
-- „Live“ oder ⌘D bzw. Strg+D im Fenster aktiviert die Sprachsteuerung in der gewählten Sprache. [Scribe v2 Realtime](https://vercel.com/ai-gateway/models/elevenlabs/scribe-v2-realtime) verarbeitet über Vercel kontinuierlich 16-kHz-Mono-Audio. Nach einer erkannten Sprechpause startet der transkribierte Auftrag automatisch. Auch Hintergrundgeräusche oder andere Personen können Befehle auslösen. „Stumm“ beendet nur den Audiostream. Ausblenden und das Zeitlimit von fünf Minuten schließen ihn ebenfalls. Der normale Mikrofonknopf bleibt ein lokales, editierbares Diktat.
-- Neue Sprache unterbricht einen laufenden Auftrag beim ersten erkannten Textfragment. Auch Tippen im Eingabefeld unterbricht ihn. Bereits ausgelöste Aktionen können noch wirksam werden. „Stopp“ als eigenständige Äußerung beendet im Live-Modus auch das Zuhören. Für sofortigen Abbruch die Stopptaste oder das globale Kürzel verwenden.
+- Push-to-Talk ist voreingestellt. Im fokussierten Glide-Fenster „Halten“ drücken oder ⌘D beziehungsweise Strg+D gedrückt halten. Beim Loslassen stoppt das Mikrofon. Erst dann geht die Aufnahme an [MAI-Transcribe 2.5 über Vercel](https://vercel.com/ai-gateway/models/microsoft/mai-transcribe-2.5). Der erkannte Auftrag startet automatisch. Escape, Fokusverlust, Ausblenden und das Zeitlimit von 45 Sekunden verwerfen die laufende Aufnahme. Bereits übertragene Daten können nicht zurückgerufen werden.
+- Unter dem Reglersymbol lässt sich für die aktuelle Sitzung Freisprechen einschalten. Erst „Live“ startet den kontinuierlichen Tonversand über Vercel an [Scribe v2 Realtime](https://vercel.com/ai-gateway/models/elevenlabs/scribe-v2-realtime). Sprechpausen lösen Aufträge aus. Auch andere Personen können Befehle auslösen. „Stumm“, Ausblenden oder fünf Minuten beenden den Stream. Der separate Mikrofonknopf bleibt ein lokales, editierbares Diktat. Nach dem Diktat wird der Whisper-Prozess freigegeben.
+- Im Freisprechmodus unterbricht neue Sprache einen laufenden Auftrag beim ersten erkannten Textfragment. Auch Tippen im Eingabefeld unterbricht ihn. Bereits ausgelöste Aktionen können noch wirksam werden. „Stopp“ als eigenständige Äußerung beendet im Live-Modus auch das Zuhören. Für sofortigen Abbruch die Stopptaste oder das globale Kürzel verwenden.
 - Das Reglersymbol aktiviert bei Bedarf Fensterbilder. Nur dann kann Glide Bilder der verwendeten Fenster an DeepSeek schicken. Bei einem Fensterwechsel wird die Erfassung neu gestartet. Bilder können sensible Daten enthalten.
 - Wenn du die Maus zwischen Aktionen bewegst, stoppt Glide. Während einer laufenden Eingabe kann Glide eigene Cursorbewegungen nicht sicher von menschlichen unterscheiden. Verwende dann Esc.
 - DeepSeek und Gateway-Nutzung können Kosten verursachen. Die Sprachverbindung wird nach gestreamter Zeit abgerechnet. Aktiviere sie nur in einer geeigneten Testumgebung.
@@ -43,6 +58,12 @@ Die Kopfzeile zeigt das aktive Modell und die Denkstufe. Ein Klick öffnet den W
 - **⌘⇧Leertaste** blendet Glide auf dem Mac ein und aus. **⌘⇧Esc** bleibt als zusätzliches Stoppkürzel erhalten. Unter Windows und Linux entspricht Strg der Befehlstaste. Verfügbarkeit und Verhalten hängen vom Betriebssystem ab.
 - Die Kopfzeile lässt sich verschieben. Während der Ausführung weicht Glide dem Mauszeiger und dem nächsten Eingabeziel aus und kehrt am Ende zur Ausgangsposition zurück. Bei Platzmangel wird der Zielpunkt priorisiert.
 - Das Protokollsymbol öffnet die einzelnen Schritte und das Korrekturfeld.
+
+## Architektur und Speicher
+
+Die App bindet [die CLI-Laufzeit](src/cli/runtime.ts) direkt ein. So braucht sie keinen weiteren Node-Prozess. Der [lokale Router](src/cli/routing.ts) verarbeitet nur vollständige, eindeutige Öffnungsaufträge. Er prüft die beobachtete App und den Fokus. Weitere Aufträge laufen über DeepSeek. Der [Stream-Leser](src/core/stream.ts) setzt Fragmente zusammen und gibt Aufrufe erst bei einem gültigen Abschlussereignis frei. Nach Eingaben sind vorherige Referenzen ungültig. Eine Aktion ohne sichtbare Wirkung gilt weiterhin als ungeprüft.
+
+Die App lädt die Gateway-Sprachmodule erst bei Bedarf. Unter Linux ist für das kleine Fenster Software-Rendering voreingestellt. Mit `GLIDE_HARDWARE_ACCELERATION=1` kann die Standardbeschleunigung wieder aktiviert werden. Unter Windows und macOS bleibt die Electron-Voreinstellung erhalten.
 
 ## Zugriff und Grenzen
 

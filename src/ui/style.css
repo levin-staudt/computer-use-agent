@@ -553,3 +553,11 @@ input[type='checkbox'] {
     transition: none !important;
   }
 }
+.live {
+  touch-action: none;
+}
+.pushState {
+  font-size: 11px;
+  color: var(--brand);
+  white-space: nowrap;
+}

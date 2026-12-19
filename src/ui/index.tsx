@@ -27,15 +27,20 @@ import {
 import '@fontsource-variable/geist/index.css'
 import { localize, type Language } from '../i18n'
 import './style.css'
+import { usePush } from './push'
 import { useLive } from './live'
 import { Turns, voiceCommand } from './turns'
 import { useVoice } from './voice'
-import type { Settings as Preferences, Entry, Result } from '../shared'
+import type { Settings as Preferences, Entry, Result, Progress } from '../shared'
 
 import type { DeepSeekModel, Reasoning } from '../core/types'
 
 const api = window.glide
-const models = { 'deepseek-v4-pro': 'DeepSeek V4 Pro', 'deepseek-flash': 'DeepSeek Flash' } as const
+const models = {
+  auto: 'DeepSeek Auto',
+  'deepseek-v4-pro': 'DeepSeek V4 Pro',
+  'deepseek-flash': 'DeepSeek Flash',
+} as const
 const levels = ['off', 'low', 'high', 'max'] as const
 const turns = new Turns(api)
 document.documentElement.style.setProperty('--height', window.screen.availHeight + 'px')
@@ -66,21 +71,31 @@ function App() {
   const [key, setKey] = useState('')
   const [gatewayInput, enterGateway] = useState('')
   const [mode, setMode] = useState<'guide' | 'drive'>('drive')
-  const [model, setModel] = useState<DeepSeekModel>(() =>
-    localStorage.getItem('glide.model') === 'deepseek-flash' ? 'deepseek-flash' : 'deepseek-v4-pro',
-  )
+  const [model, setModel] = useState<DeepSeekModel | 'auto'>(() => {
+    const saved = localStorage.getItem('glide.model')
+    return saved === 'deepseek-flash' || saved === 'deepseek-v4-pro' ? saved : 'auto'
+  })
   const [reasoning, setReasoning] = useState<Reasoning>(
     () => levels.find((level) => level === localStorage.getItem('glide.reasoning')) ?? 'low',
   )
   const [choosing, setChoosing] = useState(false)
-  const [lastModel, setLastModel] = useState('')
+  const [used, setUsed] = useState<Pick<Progress, 'engine' | 'reasoning'>>()
   const levelName = { off: t('Aus', 'Off'), low: t('Niedrig', 'Low'), high: t('Hoch', 'High'), max: 'Max' }
-  const modelLabel = models[model] + ' · ' + levelName[reasoning]
+  const [vision, setVision] = useState(false)
+  const modelLabel =
+    models[vision ? 'deepseek-flash' : model] +
+    ' · ' +
+    levelName[vision && model === 'auto' ? 'off' : reasoning]
+  const lastModel =
+    used?.engine === 'local'
+      ? t('Lokal', 'Local')
+      : used?.engine
+        ? models[used.engine] + ' · ' + levelName[used.reasoning ?? 'off']
+        : modelLabel
   useEffect(() => {
     localStorage.setItem('glide.model', model)
     localStorage.setItem('glide.reasoning', reasoning)
   }, [model, reasoning])
-  const [vision, setVision] = useState(false)
   const [last, remember] = useState('')
   const [task, edit] = useState('')
   const [desktop, setDesktop] = useState('')
@@ -102,16 +117,31 @@ function App() {
       interrupt: () => {
         if (busy.current) interrupt()
       },
-      phrase: (text) => {
-        const command = voiceCommand(text)
-        if (command === 'stop') halt()
-        else if (command === 'clear') api.clearMarker()
-        else void submit(text)
-      },
+      phrase: spoken,
       error: warn,
     },
     language,
   )
+  function spoken(text: string) {
+    const command = voiceCommand(text)
+    if (command === 'stop') halt()
+    else if (command === 'clear') api.clearMarker()
+    else void submit(text)
+  }
+  const [handsFree, setHandsFree] = useState(false)
+  const push = usePush(spoken, warn)
+  function press(source: 'pointer' | 'key' | 'space') {
+    if (handsFree || dictating || panel !== 'home' || push.active) return
+    if (!settings?.gateway || !settings.hasKey) {
+      change('config')
+      return
+    }
+    if (busy.current) interrupt()
+    setOptions(false)
+    setChoosing(false)
+    warn('')
+    void push.press(source)
+  }
   function interrupt() {
     turns.stop()
     busy.current = false
@@ -119,6 +149,7 @@ function App() {
     finish({ status: 'stopped', message: 'Unterbrochen. Bisherige Änderungen bleiben erhalten.', ms: 0 })
   }
   function halt() {
+    push.cancel()
     live.close()
     voice.cancel()
     api.clearMarker()
@@ -158,6 +189,7 @@ function App() {
     })
     const unsubscribe = api.onProgress((e) => {
       if (!busy.current) return
+      if (e.engine) setUsed({ engine: e.engine, reasoning: e.reasoning })
       log((list) => [...list, e.entry])
     })
     const keyChanged = api.onStopKey(setStopKey)
@@ -185,24 +217,36 @@ function App() {
     function escape(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && panel === 'home' && !dictating) {
         e.preventDefault()
-        toggleLive()
+        if (!e.repeat) {
+          if (handsFree) toggleLive()
+          else press('key')
+        }
         return
       }
       if (e.key !== 'Escape') return
-      if (running || live.active || dictating) halt()
+      if (running || audioActive) halt()
       else if (choosing) setChoosing(false)
       else if (options) setOptions(false)
       else if (panel !== 'home') change('home')
       else api.hide()
     }
     window.addEventListener('keydown', escape)
-    return () => window.removeEventListener('keydown', escape)
+    const release = (e: KeyboardEvent) => {
+      if (e.code === 'KeyD' || e.key.toLowerCase() === 'd' || e.key === 'Control' || e.key === 'Meta')
+        push.release('key')
+      if (e.code === 'Space' || e.code === 'Enter') push.release('space')
+    }
+    window.addEventListener('keyup', release)
+    return () => {
+      window.removeEventListener('keydown', escape)
+      window.removeEventListener('keyup', release)
+    }
   })
 
   useEffect(() => api.onHalt(halt))
   async function submit(spoken?: string) {
     const text = (spoken ?? task).trim()
-    if (!text || voice.mode !== 'idle') return
+    if ((!spoken && push.active) || !text || voice.mode !== 'idle') return
     if (!settings?.hasKey) {
       change('config')
       return
@@ -211,7 +255,7 @@ function App() {
     busy.current = true
     const followUp = !!last
     remember(text)
-    setLastModel(modelLabel)
+    setUsed(undefined)
     edit('')
     log([])
     expand(false)
@@ -265,7 +309,7 @@ function App() {
     requestAnimationFrame(() => prompt.current?.focus())
   }
   const dictating = voice.mode !== 'idle'
-  const audioActive = live.active || dictating
+  const audioActive = live.active || dictating || push.active
   useEffect(() => {
     api.audioActive(audioActive)
     return () => api.audioActive(false)
@@ -312,8 +356,8 @@ function App() {
         <p>
           {gateway
             ? t(
-                'Live sendet Mikrofonton über Vercel an ElevenLabs. Spracheingaben starten Aufträge direkt.',
-                'Live sends audio through Vercel to ElevenLabs. Speech starts tasks immediately.',
+                'Halten und sprechen. Beim Loslassen transkribiert MAI 2.5 über Vercel und Glide startet den Auftrag. Freisprechen nutzt ElevenLabs.',
+                'Hold to talk. On release MAI 2.5 transcribes via Vercel and Glide starts the task. Hands-free uses ElevenLabs.',
               )
             : t(
                 'DeepSeek erhält Aufträge, sichtbare App-Namen und Inhalte der verwendeten Fenster. Glide führt Aktionen ohne Rückfrage aus.',
@@ -374,7 +418,7 @@ function App() {
                 setOptions(false)
               }}
             >
-              <span>{modelLabel}</span>
+              <span>{running && lastModel ? lastModel : modelLabel}</span>
               {!busyUI && <ChevronDown />}
             </button>
           </>
@@ -473,9 +517,9 @@ function App() {
               <div className="row">
                 <strong>{t('Modell', 'Model')}</strong>
                 <div className="segment">
-                  {(Object.keys(models) as DeepSeekModel[]).map((id) => (
+                  {(Object.keys(models) as (keyof typeof models)[]).map((id) => (
                     <button key={id} data-model={id} aria-pressed={model === id} onClick={() => setModel(id)}>
-                      {id === 'deepseek-v4-pro' ? 'V4 Pro' : 'Flash'}
+                      {id === 'auto' ? 'Auto' : id === 'deepseek-v4-pro' ? 'V4 Pro' : 'Flash'}
                     </button>
                   ))}
                 </div>
@@ -497,8 +541,8 @@ function App() {
               </div>
               <p>
                 {t(
-                  'Mehr Denkzeit kann bei komplexen Aufgaben helfen und erhöht oft die Kosten.',
-                  'More reasoning can help with complex tasks and often costs more.',
+                  'Auto nutzt Flash für kurze Befehle und Pro für komplexe Ziele. Fensterbilder erfordern Flash.',
+                  'Auto uses Flash for short commands and Pro for complex tasks. Window images require Flash.',
                 )}
               </p>
             </div>
@@ -590,6 +634,7 @@ function App() {
               onFocus={() => setChoosing(false)}
               rows={1}
               maxLength={4000}
+              readOnly={push.active}
               value={task}
               aria-label={t('Auftrag', 'Task')}
               placeholder={placeholder}
@@ -620,7 +665,7 @@ function App() {
               <div className="segment modes" aria-label={t('Modus', 'Mode')}>
                 <button
                   data-mode="drive"
-                  disabled={running}
+                  disabled={busyUI}
                   aria-pressed={mode === 'drive'}
                   title={t('Aktionen ausführen', 'Perform actions')}
                   onClick={() => {
@@ -633,7 +678,7 @@ function App() {
                 </button>
                 <button
                   data-mode="guide"
-                  disabled={running}
+                  disabled={busyUI}
                   aria-pressed={mode === 'guide'}
                   title={t('Nur zeigen und erklären', 'Only show and explain')}
                   onClick={() => {
@@ -658,19 +703,48 @@ function App() {
               </button>
               <div className="grow" />
               <button
-                disabled={dictating}
-                title={t(
-                  'Mikrofon über Vercel an ElevenLabs senden und Aufträge direkt ausführen',
-                  'Send audio through Vercel to ElevenLabs and run tasks immediately',
-                )}
+                disabled={dictating || push.phase === 'processing'}
+                title={
+                  handsFree
+                    ? t('Freisprechen mit ElevenLabs', 'Hands-free with ElevenLabs')
+                    : t('Zum Sprechen halten · ', 'Hold to talk · ') + (mac ? '⌘' : 'Ctrl') + '+D · MAI 2.5'
+                }
                 className="live"
-                aria-pressed={live.active}
-                onClick={toggleLive}
+                aria-pressed={live.active || push.active}
+                onPointerDown={(e) => {
+                  if (!handsFree && e.button === 0 && e.isPrimary) {
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                    press('pointer')
+                  }
+                }}
+                onPointerUp={(e) => {
+                  if (e.isPrimary) push.release('pointer')
+                }}
+                onPointerCancel={() => push.cancel()}
+                onLostPointerCapture={push.lostPointer}
+                onKeyDown={(e) => {
+                  if (!handsFree && (e.code === 'Space' || e.code === 'Enter')) {
+                    e.preventDefault()
+                    if (!e.repeat) press('space')
+                  }
+                }}
+                onClick={() => {
+                  if (handsFree) toggleLive()
+                }}
               >
                 <AudioLines />
-                Live
+                {handsFree ? 'Live' : t('Halten', 'Hold')}
               </button>
-              {!live.active && (
+              {push.active && (
+                <span className="pushState" role="status">
+                  {push.phase === 'recording'
+                    ? t('Sprich …', 'Speak…')
+                    : push.phase === 'asking'
+                      ? t('Start …', 'Starting…')
+                      : 'MAI…'}
+                </span>
+              )}
+              {!live.active && !push.active && (
                 <button
                   className={'mic ' + voice.mode}
                   title={micLabel}
@@ -688,14 +762,16 @@ function App() {
                   )}
                 </button>
               )}
-              <button
-                className="send"
-                title={t('Auftrag starten', 'Start task')}
-                disabled={!task.trim() || dictating}
-                onClick={() => void submit()}
-              >
-                <ArrowUp />
-              </button>
+              {!push.active && (
+                <button
+                  className="send"
+                  title={t('Auftrag starten', 'Start task')}
+                  disabled={!task.trim() || dictating || push.active}
+                  onClick={() => void submit()}
+                >
+                  <ArrowUp />
+                </button>
+              )}
             </div>
           )}
           {dictating && (
@@ -709,11 +785,23 @@ function App() {
               <label>
                 <input
                   type="checkbox"
+                  checked={handsFree}
+                  disabled={busyUI}
+                  onChange={(e) => setHandsFree(e.target.checked)}
+                />
+                {t(
+                  'Freisprechen statt Halten · ElevenLabs Live',
+                  'Hands-free instead of hold · ElevenLabs Live',
+                )}
+              </label>
+              <label>
+                <input
+                  type="checkbox"
                   disabled={busyUI}
                   checked={vision}
                   onChange={(e) => setVision(e.target.checked)}
                 />
-                {t('Geänderte Fensterbilder an DeepSeek senden', 'Send updated window images to DeepSeek')}
+                {t('Fensterbilder an DeepSeek Flash senden', 'Send window images to DeepSeek Flash')}
               </label>
             </div>
           )}

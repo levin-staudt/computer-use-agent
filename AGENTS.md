@@ -1,6 +1,6 @@
 # Glide
 
-Glide is an Electron desktop assistant. Keep the English and German UI responsive and interruptible.
+Glide is a Node CLI with an Electron desktop interface. Keep the English and German UI responsive and interruptible.
 The operator uses this Mac for other work. **Run all app launches, builds, tests and benchmarks
 in Boat.** Local editing, Git and the Boat client are fine. Never commandeer the host desktop.
 
@@ -19,6 +19,7 @@ in Boat.** Local editing, Git and the Boat client are fine. Never commandeer the
 
 ## Code map
 
+- `src/cli/runtime.ts` owns the command lifecycle for both front ends. Keep Electron, speech models and credentials out of the CLI bundle. Check `npm run build:cli` and `node release/cli/glide.cjs --help` in Boat.
 - `src/ui` renders the floating React window, voice controls and turn interruption.
 - `src/shared.ts` defines the isolated bridge. `src/main/preload.ts` exposes it.
 - `src/main` handles windows, permissions, credentials, audio and cancellation.

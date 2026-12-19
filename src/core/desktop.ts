@@ -841,7 +841,7 @@ export async function beginComputer(
     stop.throwIfAborted()
     active = adapter
     onWindow?.(w.app_name)
-    return result
+    return { ...result, selectedApp: w.app_name }
   }
   const route: Tool[] = [
     {

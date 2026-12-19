@@ -1,3 +1,4 @@
+import { readCompletion } from './stream'
 import { windowState } from './observation'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
@@ -75,6 +76,8 @@ async function complete(options: AgentOptions, messages: Message[]) {
     thinking: { type: effort ? 'enabled' : 'disabled' },
     reasoning_effort: effort,
     max_tokens: 4096,
+    stream: true,
+    stream_options: { include_usage: true },
     messages,
     tools: tools.length
       ? tools.map(({ name, description, parameters }) => ({
@@ -97,11 +100,9 @@ async function complete(options: AgentOptions, messages: Message[]) {
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       })
       if (response.ok) {
-        const text = await response.text()
+        const data = await readCompletion(response, sample, AbortSignal.any([signal, timeout]))
         const received = performance.now()
         sample.durationMs = received - start
-        sample.responseBytes = Buffer.byteLength(text)
-        const data = JSON.parse(text)
         const parsed = reply.safeParse(data?.choices?.[0])
         sample.parseMs = performance.now() - received
         if (options.onInference) {

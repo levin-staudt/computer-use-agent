@@ -5,6 +5,7 @@ export interface ToolResult {
   text: string
   image?: string
   observed?: boolean
+  selectedApp?: string
 }
 export interface Tool {
   name: string

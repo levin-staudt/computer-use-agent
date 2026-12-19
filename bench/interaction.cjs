@@ -16,7 +16,7 @@ if (!process.versions.electron) {
   try {
     const env = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
-    delete env.AI_GATEWAY_API_KEY
+    env.AI_GATEWAY_API_KEY = 'offline-only-clip'
     env.DEEPSEEK_API_KEY = 'offline-only-interaction'
     const result = spawnSync(electron, [__filename, '--user-data-dir=' + profile], {
       env,
@@ -129,6 +129,61 @@ async function test(win) {
   await snap('settings')
   await click('[data-action=back]')
   await snap('idle')
+  // Only synthetic input, with no microphone permission or external HTTP call.
+  let clips = 0
+  electron.ipcMain.removeHandler('clip')
+  electron.ipcMain.handle('clip', (_, samples) => {
+    assert.equal(samples.length, 8000)
+    clips++
+    return 'Clear marker.'
+  })
+  await run(`(()=>{
+    window.openTracks=0
+    navigator.mediaDevices.getUserMedia=async()=>{
+      window.openTracks++
+      let stopped=false
+      const track={stop(){if(!stopped)window.openTracks--;stopped=true}}
+      return {getTracks:()=>[track],getAudioTracks:()=>[track]}
+    }
+    window.MediaRecorder=class{
+      constructor(stream){this.stream=stream}
+      start(){this.state='recording'}
+      stop(){this.state='inactive';queueMicrotask(()=>this.onstop())}
+    }
+    window.OfflineAudioContext=class{
+      async decodeAudioData(){return {getChannelData:()=>new Float32Array(8000).fill(.2)}}
+    }
+  })()`)
+  const key = (type) =>
+    run(`window.dispatchEvent(new KeyboardEvent('${type}',{ctrlKey:true,key:'d',code:'KeyD'}))`)
+  await key('keydown')
+  await wait(() => run('window.openTracks===1'), 'push-to-talk ready')
+  assert.equal(clips, 0)
+  await key('keyup')
+  await wait(() => clips === 1, 'push-to-talk release')
+  assert.equal(await run('window.openTracks'), 0)
+  for (const event of ['blur', 'escape']) {
+    await key('keydown')
+    await wait(() => run('window.openTracks===1'), 'fresh recording')
+    if (event === 'blur') await run('window.dispatchEvent(new Event("blur"))')
+    else xdo('key', 'Escape')
+    await wait(() => run('window.openTracks===0'), 'microphone closed')
+    await key('keyup')
+    await delay(120)
+    assert.equal(clips, 1)
+  }
+  const xy = await run(`(()=>{
+    const r=document.querySelector('.live').getBoundingClientRect()
+    return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}
+  })()`)
+  wc.sendInputEvent({ type: 'mouseDown', ...xy, button: 'left', clickCount: 1 })
+  await wait(() => run('window.openTracks===1'), 'hold button capture')
+  assert.equal(clips, 1)
+  wc.sendInputEvent({ type: 'mouseUp', ...xy, button: 'left', clickCount: 1 })
+  await wait(() => clips === 2, 'hold button release')
+  assert.equal(await run('window.openTracks'), 0)
+  console.log('Push-to-talk keyboard and pointer release, focus loss and Escape passed.')
+
   await click('.model')
   await snap('models')
   await click('[data-model=deepseek-flash]')

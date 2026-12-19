@@ -16,13 +16,13 @@ export interface Settings {
 export interface Request {
   language?: Language
   task: string
-  model: DeepSeekModel
+  model: DeepSeekModel | 'auto'
   reasoning: Reasoning
   followUp: boolean
   mode: RunMode
   vision: boolean
 }
-export type Progress = { entry: Entry }
+export type Progress = { entry: Entry; engine?: 'local' | DeepSeekModel; reasoning?: Reasoning }
 export interface Result {
   status: 'done' | 'error' | 'stopped'
   message: string
@@ -41,6 +41,8 @@ export interface Bridge {
   clearMarker(): void
   speech(samples: Float32Array, language?: Language): Promise<string>
   cancelSpeech(): void
+  clip(samples: Float32Array): Promise<string>
+  cancelClip(): void
   openLive(language?: Language): Promise<boolean>
   audio(samples: Float32Array): void
   closeLive(): void
