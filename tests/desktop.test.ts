@@ -1,36 +1,95 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { listTargets, beginDesktop, desktopStatus, desktopTools } from '../src/core/desktop'
+import { listTargets, beginDesktop, desktopStatus, desktopTools, type Marker } from '../src/core/desktop'
+import { eligibleAction } from '../src/core/decisions'
 import type { Args } from '../src/core/types'
 
 const signal = new AbortController().signal
 const ref = '@s123:e1'
+const field = '@s123:e3'
+const bounds = { x: -350, y: 120.5, width: 48, height: 20 }
+const w = {
+  id: 'w-1',
+  pid: process.pid + 1,
+  process_instance: 'first',
+  app_name: 'TextEdit',
+  title: 'Test',
+  accessible: true,
+  visible: true,
+  is_focused: true,
+  bounds: { x: -400, y: 50, width: 580, height: 500 },
+}
 const fixture = {
   app: 'TextEdit',
+  window: { id: w.id },
   snapshot_id: 's123',
   complete: true,
   tree: {
     role: 'window',
     children: [
-      { role: 'button', name: 'Sichern', ref_id: ref, available_actions: ['Click'] },
-      { role: 'password', value: 'do-not-share', ref_id: '@s123:e2' },
+      { role: 'button', name: 'Sichern', ref_id: ref, bounds, available_actions: ['Click'] },
+      { role: 'password', value: 'do-not-share', ref_id: '@s123:e2', bounds },
+      { role: 'textfield', name: 'Titel', ref_id: field, bounds },
+      { role: 'button', name: 'Invisible', states: ['hidden'], ref_id: '@s123:e4', bounds },
     ],
   },
 }
 
-function fake(snapshot: Args = fixture) {
+function fake(app = w.app_name) {
   const calls: { argv: string[]; input?: string }[] = []
-  const tools = desktopTools('TextEdit', async (argv, _signal, input) => {
-    calls.push({ argv, input })
-    if (argv[0] === 'snapshot') return snapshot
-    if (argv[0] === 'screenshot') return { format: 'png', data: 'iVBORw0KGgo=' }
-    return {}
-  })
-  return { calls, tool: (name: string) => tools.find((t) => t.name === 'desktop_' + name)! }
+  const markers: Marker[] = []
+  const data = {
+    windows: [{ ...w, app_name: app }],
+    snapshot: { ...fixture, app } as Args,
+    bounds: {} as Args,
+    visible: true,
+    onGet: () => {},
+  }
+  const tools = desktopTools(
+    app,
+    async (argv, stop, input) => {
+      stop.throwIfAborted()
+      calls.push({ argv, input })
+      switch (argv[0]) {
+        case 'snapshot':
+          return data.snapshot
+        case 'list-windows':
+          return data.windows
+        case 'screenshot':
+          return { format: 'png', data: 'iVBORw0KGgo=' }
+        case 'is':
+          return { applicable: true, property: 'visible', result: data.visible, ref: argv[1] }
+        case 'get':
+          data.onGet()
+          return { live: true, ref: argv[1], property: 'bounds', value: bounds, ...data.bounds }
+        default:
+          return {}
+      }
+    },
+    (marker) => {
+      markers.push(marker)
+    },
+  )
+  const tool = (name: string) => tools.find((t) => t.name === 'desktop_' + name)!
+  return { calls, markers, data, tool, observe: () => tool('snapshot').run({ includeText: true }, signal) }
 }
 
-test('invalid app names and targeting flags cannot escape the configured app', async () => {
-  for (const app of ['', ' ', '--headed', '  --app', 'Foo/Bar', 'App\0', 'App\nBad']) {
+test('invalid app names, interpreters and targeting flags cannot escape the configured app', async () => {
+  for (const app of [
+    '',
+    ' ',
+    '--headed',
+    '  --app',
+    'Foo/Bar',
+    'App\0',
+    'App\nBad',
+    'Terminal',
+    'Windows Terminal',
+    'cmd.exe',
+    'PowerShell',
+    'iTerm2',
+    'Glide',
+  ]) {
     assert.throws(() => desktopTools(app))
   }
   const { calls, tool } = fake()
@@ -39,52 +98,159 @@ test('invalid app names and targeting flags cannot escape the configured app', a
   assert.equal(calls.length, 0)
 })
 
-test('only fresh, non-password references belong to the run', async () => {
+test('only fresh visible references in the pinned foreground window may be clicked', async () => {
   const { calls, tool } = fake()
   const click = tool('click')
   assert.throws(() => click.approval!({ ref }))
   const state = await tool('snapshot').run({}, signal)
-  assert.deepEqual(calls[0].argv, ['snapshot', '--app', 'TextEdit', '--compact', '-i'])
+  assert.deepEqual(calls[0].argv, ['list-windows', '--app', 'TextEdit'])
+  assert.deepEqual(calls[1].argv, ['snapshot', '--window-id', w.id, '--compact', '--include-bounds', '-i'])
   assert.equal(state.observed, true)
   assert.match(state.text, /Sichern/)
-  assert.doesNotMatch(state.text, /do-not-share|@s123:e2/)
-  for (const invalid of ['--headed', '@s123:e2', '@s345:e1', '@e1']) {
+  assert.doesNotMatch(state.text, /do-not-share|@s123:e2|Invisible/)
+  for (const invalid of ['--headed', '@s123:e2', '@s123:e4', '@s345:e1', '@e1']) {
     await assert.rejects(click.run({ ref: invalid }, signal))
   }
   assert.throws(() => click.approval!({ ref, app: 'other' }))
   assert.match(click.approval!({ ref })!, /TextEdit.*Sichern.*anklicken/)
-  assert.equal(calls.length, 1)
   const result = await click.run({ ref }, signal)
   assert.equal(result.observed, undefined)
-  assert.deepEqual(calls[1].argv, ['click', ref])
+  assert.deepEqual(
+    calls.slice(2).map((c) => c.argv[0]),
+    ['list-windows', 'is', 'get', 'list-windows', 'click'],
+  )
+  assert.deepEqual(calls.at(-1)?.argv, ['click', ref, '--headed'])
   await assert.rejects(click.run({ ref }, signal))
 })
 
-test('snapshot rejects cross-app data and refs from unrelated snapshots', async () => {
-  for (const fixtureOverride of [{ app: 'TextEdit Pro' }, { snapshot_id: 's999' }]) {
-    const { tool } = fake({ ...fixture, ...fixtureOverride })
-    await assert.rejects(tool('snapshot').run({}, signal))
+test('snapshot rejects cross-app data, replaced window IDs and unrelated refs', async () => {
+  for (const override of [{ app: 'TextEdit Pro' }, { snapshot_id: 's999' }, { window: { id: 'w-9' } }]) {
+    const { data, tool, observe } = fake()
+    Object.assign(data.snapshot, override)
+    await assert.rejects(observe())
     assert.throws(() => tool('click').approval!({ ref }))
   }
 })
 
-test('set-value uses stdin for all content and asks before replacing', async () => {
-  const { tool, calls } = fake()
-  await tool('snapshot').run({ includeText: true }, signal)
-  assert.ok(!calls[0].argv.includes('-i'))
-  const set = tool('set_value')
-  const value = '--headed $(danger)\nHallo'
-  assert.match(set.approval!({ ref, value })!, /ersetzen/)
-  await set.run({ ref, value }, signal)
-  assert.deepEqual(calls[1], { argv: ['set-value', ref, '--stdin'], input: value })
+test('input fails closed on hidden, ambiguous, replaced, background or moved targets', async () => {
+  for (const override of [
+    { id: 'w-2' },
+    { pid: w.pid + 1 },
+    { process_instance: 'second' },
+    { visible: false },
+    { is_focused: false },
+    { title: 'Developer Tools' },
+    { title: 'Changed' },
+    { accessible: false },
+    { minimized: true },
+  ]) {
+    const { data, tool, observe, calls } = fake()
+    await observe()
+    Object.assign(data.windows[0], override)
+    await assert.rejects(tool('click').run({ ref }, signal))
+    assert.ok(!calls.some((c) => c.argv[0] === 'click'))
+  }
+  const { data, observe, calls, tool } = fake()
+  data.windows.push({ ...w, id: 'w-2' })
+  await assert.rejects(observe(), /Mehrere/)
+  data.windows.pop()
+  await observe()
+  data.visible = false
+  await assert.rejects(tool('click').run({ ref }, signal), /sichtbar/)
+  data.visible = true
+  await observe()
+  data.bounds = { value: { ...bounds, y: 135 } }
+  await assert.rejects(tool('click').run({ ref }, signal), /geändert/)
+  data.bounds = {}
+  await observe()
+  data.onGet = () => {
+    data.windows[0].is_focused = false
+  }
+  await assert.rejects(tool('click').run({ ref }, signal), /Vordergrund/)
+  assert.ok(!calls.some((c) => c.argv[0] === 'click'))
 })
 
-test('screenshot always scopes to the approved application', async () => {
+test('only explicit return from the confirmation UI can restore focus mid-task', async () => {
+  let focused = true
+  let approved = false
+  let focusCount = 0
+  const tools = desktopTools(
+    'TextEdit',
+    async ([command]) => {
+      if (command === 'list-windows') return [{ ...w, is_focused: focused }]
+      if (command === 'snapshot') return fixture
+      if (command === 'focus-window') {
+        focused = true
+        focusCount++
+        return {}
+      }
+      if (command === 'screenshot') return { format: 'png', data: 'iVBORw0KGgo=' }
+      throw new Error(command)
+    },
+    undefined,
+    () => approved,
+  )
+  const shot = tools.find((t) => t.name === 'desktop_screenshot')!
+  await tools.find((t) => t.name === 'desktop_snapshot')!.run({}, signal)
+  focused = false
+  await assert.rejects(shot.run({}, signal), /Vordergrund/)
+  assert.equal(focusCount, 0)
+  approved = true
+  await shot.run({}, signal)
+  assert.equal(focusCount, 1)
+})
+
+test('headed text insertion requires a visible text field and sends its content only through stdin', async () => {
+  const { tool, calls, observe } = fake()
+  await observe()
+  assert.ok(!calls[1].argv.includes('-i'))
+  const type = tool('type')
+  const text = '--headed $(danger)\nHallo'
+  assert.throws(() => type.approval!({ ref, text }))
+  assert.throws(() => type.approval!({ ref: field, text: 'javascript:alert()' }))
+  assert.match(type.approval!({ ref: field, text })!, /Titel.*Hallo.*eingeben/)
+  await type.run({ ref: field, text }, signal)
+  assert.deepEqual(calls.at(-1), { argv: ['type', field, '--stdin', '--headed'], input: text })
+})
+
+test('shortcuts bind to the current view and restrict trash to an explicitly confirmed file selection', async () => {
+  const key = process.platform === 'darwin' ? 'cmd+backspace' : 'delete'
+  const editor = fake()
+  await editor.observe()
+  for (const bad of [key, 'shift+delete', 'cmd+alt+backspace', 'cmd+space', 'ctrl+shift+i', '--headed']) {
+    assert.throws(() => editor.tool('press').approval!({ key: bad }))
+  }
+  const { tool, data, observe, calls } = fake(
+    process.platform === 'darwin' ? 'Finder' : process.platform === 'win32' ? 'explorer.exe' : 'Files',
+  )
+  const press = tool('press')
+  await observe()
+  assert.throws(() => press.approval!({ key }))
+  assert.throws(() => tool('type').approval!({ ref: field, text: 'cmd.exe /c test' }))
+  data.snapshot.tree = { role: 'tab', name: 'Aktiver Tab', states: ['selected'], bounds, ref_id: ref }
+  await observe()
+  assert.throws(() => press.approval!({ key }))
+  const item = { role: 'row', name: 'Beispiel.txt', states: ['selected'], bounds, ref_id: ref }
+  data.snapshot.tree = item
+  await observe()
+  const question = press.approval!({ key })!
+  assert.match(question, /Beispiel.txt.*löschen/)
+  assert.equal(eligibleAction(question), false)
+  item.name = 'Andere.txt'
+  await assert.rejects(press.run({ key }, signal), /Auswahl/)
+  assert.ok(!calls.some((c) => c.argv[0] === 'press'))
+  await observe()
+  await press.run({ key }, signal)
+  assert.deepEqual(calls.at(-1)?.argv, ['press', key, '--window-id', w.id, '--headed'])
+  await assert.rejects(press.run({ key }, signal))
+})
+
+test('screenshot always scopes to the approved application window', async () => {
   const { tool, calls } = fake()
   const shot = tool('screenshot')
   assert.match(shot.approval!({})!, /TextEdit.*DeepSeek/)
   const result = await shot.run({}, signal)
-  assert.deepEqual(calls[0].argv, ['screenshot', '--app', 'TextEdit'])
+  assert.deepEqual(calls.at(-1)?.argv, ['screenshot', '--window-id', w.id])
   assert.equal(result.image, 'data:image/png;base64,iVBORw0KGgo=')
 })
 
@@ -98,12 +264,15 @@ test('permission probe never requests grants and the adapter respects pre-aborte
   await assert.rejects(snapshot.run({}, AbortSignal.abort()), { name: 'AbortError' })
 })
 
-test('desktop run isolates refs, disables tracing and closes even after cancellation', async () => {
+test('desktop run confirms initial focus, isolates refs, disables tracing and closes even after cancellation', async () => {
   const calls: string[][] = []
+  let active = false
   const controller = new AbortController()
   const session = await beginDesktop('TextEdit', controller.signal, async (argv, signal) => {
     signal.throwIfAborted()
     calls.push(argv)
+    if (argv[0] === 'list-windows') return [{ ...w, is_focused: active }]
+    if (argv[0] === 'focus-window') active = true
     return argv[0] === 'snapshot' ? fixture : { session_id: 'run-1' }
   })
   const snapshot = session.tools.find((t) => t.name === 'desktop_snapshot')!
@@ -112,74 +281,57 @@ test('desktop run isolates refs, disables tracing and closes even after cancella
   await session.close()
   await session.close()
   assert.deepEqual(calls[0], ['session', 'start', '--no-trace', '--cursor', '--name', 'Glide'])
-  assert.deepEqual(calls[1].slice(-2), ['--session', 'run-1'])
-  assert.deepEqual(calls[2], ['session', 'end', 'run-1'])
-  assert.equal(calls.length, 3)
+  assert.deepEqual(calls[2], ['focus-window', '--window-id', w.id, '--headed', '--session', 'run-1'])
+  assert.ok(calls.slice(1, -1).every((argv) => argv.slice(-2).join(' ') === '--session run-1'))
+  assert.deepEqual(calls.at(-1), ['session', 'end', 'run-1'])
+  assert.equal(calls.length, 6)
   await assert.rejects(snapshot.run({}, signal), /beendet/)
 })
 
-test('guide points to the live bounds of known refs without clicking or sending a screenshot', async () => {
-  const calls: string[][] = []
-  const markers: unknown[] = []
-  const bounds = { x: -350, y: 120.5, width: 48, height: 20 }
-  const tools = desktopTools(
-    'TextEdit',
-    async (argv) => {
-      calls.push(argv)
-      if (argv[0] === 'snapshot') return fixture
-      return { live: true, ref, property: 'bounds', value: bounds }
-    },
-    (marker) => {
-      markers.push(marker)
-    },
-  )
-  const point = tools.find((t) => t.name === 'desktop_point')!
+test('guide points to live visible bounds without clicking or sending a screenshot', async () => {
+  const { tool, markers, calls, observe } = fake()
+  const point = tool('point')
   const label = 'Hier sichern'
   assert.equal(
     desktopTools('TextEdit').some((t) => t.name === 'desktop_point'),
     false,
   )
   await assert.rejects(point.run({ ref, label }, signal), /Verweis/)
-  await tools.find((t) => t.name === 'desktop_snapshot')!.run({}, signal)
+  await observe()
   await assert.rejects(point.run({ ref, label: 'test\u202edialog' }, signal))
   await assert.rejects(point.run({ ref, label, x: 42 }, signal))
   await assert.rejects(point.run({ ref: '@s123:e2', label }, signal), /Verweis/)
   const result = await point.run({ ref, label }, signal)
   assert.equal(result.observed, true)
   assert.deepEqual(
-    calls.map((c) => c[0]),
-    ['snapshot', 'get'],
+    calls.map((c) => c.argv[0]),
+    ['list-windows', 'snapshot', 'list-windows', 'is', 'get'],
   )
-  assert.deepEqual(calls[1], ['get', ref, '--property', 'bounds'])
+  assert.deepEqual(calls.at(-1)?.argv, ['get', ref, '--property', 'bounds'])
   assert.deepEqual(markers, [{ ...bounds, label }])
 })
 
-test('guide rejects stale, missing or implausible geometry', async () => {
-  const bounds = { x: 10, y: 15, width: 20, height: 30 }
+test('guide rejects stale, missing, out-of-window or implausible geometry', async () => {
+  const { tool, markers, data, observe } = fake()
+  await observe()
   for (const bad of [
     { live: false },
     { ref: '@s345:e5' },
     { value: null },
     { value: { ...bounds, width: 0 } },
     { value: { ...bounds, x: Infinity } },
+    { value: { ...bounds, x: 1000 } },
   ]) {
-    const tools = desktopTools(
-      'TextEdit',
-      async (argv) =>
-        argv[0] === 'snapshot' ? fixture : { live: true, ref, property: 'bounds', value: bounds, ...bad },
-      () => assert.fail('marker should not be shown'),
-    )
-    await tools.find((t) => t.name === 'desktop_snapshot')!.run({}, signal)
-    await assert.rejects(
-      tools.find((t) => t.name === 'desktop_point')!.run({ ref, label: 'Sichern' }, signal),
-      /Bildschirmposition/,
-    )
+    data.bounds = bad
+    await assert.rejects(tool('point').run({ ref, label: 'Sichern' }, signal), /Bildschirmposition|außerhalb/)
   }
+  assert.deepEqual(markers, [])
 })
 
 test('wait ignores ref churn, reports a real change, and respects cancellation', async () => {
   let index = 0
   const tools = desktopTools('TextEdit', async (argv) => {
+    if (argv[0] === 'list-windows') return [w]
     assert.equal(argv[0], 'snapshot')
     const snapshot_id = 's12' + ++index
     return {
@@ -197,16 +349,15 @@ test('wait ignores ref churn, reports a real change, and respects cancellation',
   assert.equal(index, 3)
 })
 
-test('picker exposes only unique foreground names and no PIDs or malformed targets', async () => {
-  const names = await listTargets(async () => ({
-    apps: [
-      { name: 'B' },
-      { name: 'A', presentation: 'foreground' },
-      { name: 'B' },
-      { name: 'hidden', presentation: 'background' },
-      { name: '--app' },
-      { name: 'self', pid: process.pid },
-    ],
-  }))
+test('picker exposes only unique visible names and no PIDs or malformed targets', async () => {
+  const names = await listTargets(async () => [
+    { ...w, app_name: 'B' },
+    { ...w, app_name: 'A' },
+    { ...w, app_name: 'B' },
+    { ...w, app_name: 'hidden', visible: false },
+    { ...w, app_name: 'Terminal' },
+    { ...w, app_name: '--app' },
+    { ...w, app_name: 'self', pid: process.pid },
+  ])
   assert.deepEqual(names, ['A', 'B'])
 })

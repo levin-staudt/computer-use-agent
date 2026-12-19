@@ -31,7 +31,6 @@ export interface Bridge {
   key(value: string, gateway?: boolean): Promise<boolean>
   desktop(): Promise<string>
   targets(): Promise<string[]>
-  folder(): Promise<string>
   resize(height: number): void
   hide(): void
   quit(): void

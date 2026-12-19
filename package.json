@@ -13,7 +13,19 @@
     "test": "tsx --test tests/*.test.ts",
     "smoke": "npm run build && node launch.mjs --smoke-test",
     "key": "npm run build && node launch.mjs --import-key",
-    "test:live": "npm run build && node launch.mjs --live-test"
+    "test:live": "npm run bench:live",
+    "bench": "npm run build && tsx bench/cli.ts all",
+    "bench:offline": "tsx bench/cli.ts offline",
+    "bench:performance": "npm run build && tsx bench/cli.ts performance",
+    "bench:accuracy": "tsx bench/cli.ts accuracy",
+    "bench:efficiency": "tsx bench/cli.ts efficiency",
+    "bench:resources": "npm run build && tsx bench/cli.ts resources",
+    "bench:robustness": "tsx bench/cli.ts robustness",
+    "bench:compare": "tsx bench/cli.ts compare",
+    "bench:live": "npm run build && node launch.mjs --bench-live",
+    "verify": "npm run check && npm test && npm run bench:offline",
+    "bench:speech": "npm run build && node launch.mjs --bench-live --speech",
+    "bench:native": "tsx bench/cli.ts native"
   },
   "dependencies": {
     "@ai-sdk/gateway": "4.0.176",
@@ -25,7 +37,6 @@
     "lucide-react": "1.94.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "unpdf": "3.1.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

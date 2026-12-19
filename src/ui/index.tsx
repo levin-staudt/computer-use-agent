@@ -11,7 +11,6 @@ import {
   Check,
   CircleCheck,
   CircleAlert,
-  FolderOpen,
   Mic,
   Minus,
   Monitor,
@@ -404,28 +403,18 @@ function App() {
         </section>
       ) : panel === 'scope' ? (
         <section className="sheet settings">
-          <strong>Arbeitsordner</strong>
-          <p>Glide darf hier Dateien lesen und neu anlegen. Bestehende Dateien bleiben erhalten.</p>
-          <button
-            className="soft"
-            onClick={async () => {
-              if (await api.folder()) warn('Ordner konnte nicht geöffnet werden.')
-            }}
-          >
-            <FolderOpen />
-            Ordner öffnen
-          </button>
-          <hr />
-          <strong>Zusätzlich eine App bedienen</strong>
+          <strong>Ein sichtbares App-Fenster freigeben</strong>
           <p>
-            Öffne ein einzelnes Testfenster in einer VM oder einem separaten Benutzerkonto. Glide sendet die
-            lesbaren Fensterinhalte an DeepSeek. Glide fragt standardmäßig vor jedem Klick, jeder Eingabe und
-            jedem Bild.
+            Öffne genau ein Fenster der App. Wähle für Dateien{' '}
+            {mac ? 'den Finder' : settings?.platform === 'win32' ? 'den Explorer' : 'deine Dateiverwaltung'}.
+            Glide holt das Fenster in den Vordergrund und sendet lesbare Inhalte an DeepSeek. Klicks, Eingaben
+            und Fensterbilder brauchen standardmäßig deine Freigabe.
           </p>
           <form
             onSubmit={(e) => {
               e.preventDefault()
               reset()
+              edit(task)
               choose(draft.trim())
               setAuto(false)
               setVision(false)
@@ -462,18 +451,21 @@ function App() {
           )}
           <p>{desktop || 'Desktop-Zugriff wird geprüft …'}</p>
           {target && <p>Aktuell freigegeben · {target}</p>}
-          <button
-            className="text"
-            onClick={() => {
-              reset()
-              choose('')
-              setAuto(false)
-              setVision(false)
-              change('home')
-            }}
-          >
-            Nur Arbeitsordner verwenden
-          </button>
+          {target && (
+            <button
+              className="text"
+              onClick={() => {
+                reset()
+                edit(task)
+                choose('')
+                setAuto(false)
+                setVision(false)
+                change('home')
+              }}
+            >
+              Freigabe aufheben
+            </button>
+          )}
         </section>
       ) : (
         <>
@@ -574,7 +566,9 @@ function App() {
                     ? 'Was soll ich als Nächstes tun?'
                     : mode === 'guide'
                       ? 'Was soll ich dir zeigen?'
-                      : 'Was soll ich für dich erledigen?'
+                      : target
+                        ? 'Was soll ich für dich erledigen?'
+                        : 'Frag mich etwas oder wähle eine App für deinen Auftrag.'
               }
               onChange={(e) => {
                 if (busy.current) interrupt()
@@ -626,8 +620,8 @@ function App() {
                 title="Zugriff wählen"
                 onClick={() => change('scope')}
               >
-                {target ? <Monitor /> : <FolderOpen />}
-                <span>{target || 'Arbeitsordner'}</span>
+                <Monitor />
+                <span>{target || 'App wählen'}</span>
                 <ChevronDown />
               </button>
               <div className="modes" aria-label="Modus">
@@ -735,15 +729,6 @@ function App() {
                 Markierung aus
               </button>
             )}
-            <button
-              title="Arbeitsordner öffnen"
-              onClick={async () => {
-                if (await api.folder()) warn('Ordner konnte nicht geöffnet werden.')
-              }}
-            >
-              <FolderOpen />
-              Ordner öffnen
-            </button>
             {(running ? settings?.halt : settings?.toggle) && (
               <kbd>
                 {shortcut}

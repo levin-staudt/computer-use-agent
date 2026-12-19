@@ -16,6 +16,10 @@ export interface Step {
   text: string
 }
 export interface AgentOptions {
+  transport?: typeof fetch
+  onInvalidRequest?: () => void
+  onInference?: (sample: InferenceSample) => void
+  retryDelayMs?: number
   history?: { task: string; result: string }[]
   guide?: boolean
   initialWindow?: string
@@ -26,4 +30,13 @@ export interface AgentOptions {
   signal: AbortSignal
   emit: (step: Step) => void
   approve: (message: string) => Promise<boolean>
+}
+
+// Metadata only. Never include request headers, model prose, user input, or UI state.
+export interface InferenceSample {
+  durationMs: number
+  parseMs?: number
+  requestBytes: number
+  responseBytes?: number
+  usage?: { prompt: number; cached: number | null; completion: number }
 }

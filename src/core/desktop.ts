@@ -1,3 +1,4 @@
+import { windowState } from './observation'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -5,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import type { Args, Tool } from './types'
 
-type Invoke = (argv: string[], signal: AbortSignal, input?: string) => Promise<Args>
+type Invoke = (argv: string[], signal: AbortSignal, input?: string) => Promise<unknown>
 
 export interface Marker {
   x: number
@@ -43,6 +44,7 @@ function nativeCommand() {
     'WAYLAND_DISPLAY',
     'XAUTHORITY',
     'DBUS_SESSION_BUS_ADDRESS',
+    'AT_SPI_BUS_ADDRESS',
     'XDG_RUNTIME_DIR',
     'XDG_SESSION_TYPE',
     'XDG_CURRENT_DESKTOP',
@@ -133,7 +135,9 @@ const invoke: Invoke = async (argv, signal, input) => {
 export async function desktopStatus(run: Invoke = invoke): Promise<string> {
   try {
     const result = await run(['permissions'], new AbortController().signal)
-    const state = z.object({ state: z.string() }).parse(result.accessibility).state
+    const {
+      accessibility: { state },
+    } = z.object({ accessibility: z.object({ state: z.string() }) }).parse(result)
     if (state === 'denied') return 'Bedienungshilfen in den Systemeinstellungen erlauben'
     if (state === 'granted' || state === 'not_required') return 'Desktop-Steuerung bereit'
     return 'Desktop-Berechtigung ungeklärt'
@@ -142,19 +146,32 @@ export async function desktopStatus(run: Invoke = invoke): Promise<string> {
   }
 }
 
+// No command interpreters, devtools or consoles as a route around visible UI actions.
+const consoleTarget =
+  /\b(?:terminal(?:s|\.app)?|iterm2?|wezterm|warp|konsole|xterm|alacritty|ghostty|kitty|powershell|pwsh|cmd|bash|zsh|shell|command prompt|eingabeaufforderung|script editor|skripteditor|devtools|developer tools|entwicklertools|console|run command|run dialog|windows terminal|windowsterminal|wt|powershell_ise|mshta|wscript|cscript)\b/i
+const normalize = (s: string) =>
+  s
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\.exe$/, '')
 const appName = z
   .string()
   .trim()
   .min(1)
   .max(128)
   .regex(/^[^-\/\\\p{C}][^\/\\\p{C}]*$/u)
+  .refine((name) => !consoleTarget.test(normalize(name)) && normalize(name) !== 'glide')
 const ref = z.string().regex(/^@[a-zA-Z0-9_-]{3,64}:e[1-9]\d{0,9}$/)
-const value = z
+const text = z
   .string()
+  .min(1)
   .max(4096)
-  .refine((v) => !v.includes('\0'))
+  .refine(
+    (s) => Buffer.byteLength(s) <= 10000 && !/[\x00-\x09\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(s),
+  )
+  .refine((s) => !/^\s*(javascript|data|vbscript|shell|powershell|ms-settings|file):/i.test(s))
 const click = z.strictObject({ ref })
-const setValue = z.strictObject({ ref, value })
+const typeText = z.strictObject({ ref, text })
 const snapshot = z.strictObject({ includeText: z.boolean().optional() })
 const empty = z.strictObject({})
 const point = z.strictObject({
@@ -166,19 +183,53 @@ const point = z.strictObject({
     .max(64)
     .regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u),
 })
+const rectangle = z.object({
+  x: z.number().min(-100000).max(100000),
+  y: z.number().min(-100000).max(100000),
+  width: z.number().positive().max(32768),
+  height: z.number().positive().max(32768),
+})
 const liveBounds = z.object({
   live: z.literal(true),
   property: z.literal('bounds'),
   ref,
-  value: z.object({
-    x: z.number().min(-100000).max(100000),
-    y: z.number().min(-100000).max(100000),
-    width: z.number().positive().max(32768),
-    height: z.number().positive().max(32768),
-  }),
+  value: rectangle,
 })
+const visible = z.object({
+  applicable: z.literal(true),
+  property: z.literal('visible'),
+  ref,
+  result: z.literal(true),
+})
+const windowInfo = z.object({
+  app_name: appName,
+  id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/),
+  pid: z.number().int().positive(),
+  process_instance: z.string().nullish(),
+  title: z.string().nullish(),
+  visible: z.literal(true),
+  minimized: z.literal(false).optional(),
+  accessible: z.literal(true),
+  is_focused: z.boolean(),
+  bounds: rectangle,
+})
+type WindowInfo = z.infer<typeof windowInfo>
+
+function windows(data: unknown) {
+  return z
+    .array(z.unknown())
+    .parse(data)
+    .flatMap((raw) => {
+      const info = windowInfo.safeParse(raw)
+      if (!info.success || info.data.pid === process.pid || consoleTarget.test(info.data.title ?? ''))
+        return []
+      return [info.data]
+    })
+}
+
 const node = z.object({
   role: z.string(),
+  bounds: rectangle.nullish().catch(undefined),
   ref_id: z.string().optional(),
   name: z.string().optional(),
   value: z.string().optional(),
@@ -187,21 +238,23 @@ const node = z.object({
   children: z.array(z.unknown()).default([]),
 })
 
-function summarize(data: Args, app: string, refs: Map<string, string>) {
+type Control = { label: string; node: z.infer<typeof node> }
+function summarize(data: unknown, target: WindowInfo) {
+  const app = target.app_name
+  const refs = new Map<string, Control>()
+  const selection: string[] = []
+  let protectedFocus = false
   const result = z
     .object({
       app: z.string(),
+      window: z.object({ id: z.string() }),
       snapshot_id: z.string(),
       complete: z.boolean(),
       tree: z.unknown(),
     })
     .parse(data)
-  const normalize = (s: string) =>
-    s
-      .normalize()
-      .toLowerCase()
-      .replace(/\.exe$/, '')
-  if (normalize(result.app) !== normalize(app)) throw new Error('Ziel-App stimmt nicht überein.')
+  if (normalize(result.app) !== normalize(app) || result.window.id !== target.id)
+    throw new Error('Ziel-Fenster stimmt nicht überein.')
   const rows: string[] = []
   let length = 0
   let truncated = !result.complete
@@ -211,7 +264,22 @@ function summarize(data: Args, app: string, refs: Map<string, string>) {
       return
     }
     const n = node.parse(raw)
-    if (/password|secure|protected|passwort/i.test([n.role, n.name, ...n.states].join(' '))) return
+    if (n.states.some((s) => /^(hidden|offscreen|invisible)$/i.test(s))) return
+    if (
+      /password|secure|protected|passwort/i.test([n.role, n.name, ...n.states].join(' ')) ||
+      consoleTarget.test(n.role + ' ' + (n.name ?? ''))
+    ) {
+      if (n.states.includes('focused')) protectedFocus = true
+      return
+    }
+    if (
+      n.states.includes('selected') &&
+      /^(?:row|cell|listitem|treeitem|icon|item|tablecell|outlineitem|file)$/i.test(
+        n.role.replace(/[-_ ]/g, ''),
+      )
+    ) {
+      selection.push(n.name || n.value || '')
+    }
     const id = n.ref_id
     if (id && (!ref.safeParse(id).success || !id.startsWith('@' + result.snapshot_id + ':e'))) {
       throw new Error('Ungültiger Elementverweis.')
@@ -225,18 +293,24 @@ function summarize(data: Args, app: string, refs: Map<string, string>) {
         ...n.states,
         ...n.available_actions,
       ])
-      if (id) refs.set(id, n.role + ' ' + JSON.stringify(n.name?.slice(0, 120) ?? id))
+      if (id) {
+        if (refs.has(id)) throw new Error('Mehrdeutiger Elementverweis.')
+        const label = n.role + ' ' + JSON.stringify(n.name?.slice(0, 120) || id)
+        refs.set(id, { label, node: n })
+      }
       rows.push(row)
       length += row.length
     }
     n.children.forEach(visit)
   }
   visit(result.tree)
-  return [
+  const text = [
     app + (truncated ? ' (Ausschnitt)' : ''),
     '[ref, Rolle, Name, Wert, Zustände/Aktionen]',
     ...rows,
   ].join('\n')
+  const state = windowState(text)
+  return { text, state, refs, target, selection, protectedFocus, truncated }
 }
 
 function parameters(properties: Args, required: string[] = []) {
@@ -245,52 +319,161 @@ function parameters(properties: Args, required: string[] = []) {
 
 // One fresh adapter per run. Only refs returned to this agent for its most
 // recent observation can be used, even if the native CLI caches older refs.
-export function desktopTools(target: string, run: Invoke = invoke, guide?: Guide): Tool[] {
+export function desktopTools(
+  target: string,
+  run: Invoke = invoke,
+  guide?: Guide,
+  returningFromApproval?: () => boolean,
+): Tool[] {
   const parsed = appName.safeParse(target)
   if (!parsed.success) throw new Error('Bitte einen gültigen App-Namen eingeben.')
   const app = parsed.data
-  let refs = new Map<string, string>()
-  let last: { state: string; includeText: boolean } | undefined
-  async function observe(includeText: boolean, signal: AbortSignal) {
-    refs.clear()
-    const data = await run(['snapshot', '--app', app, '--compact', ...(includeText ? [] : ['-i'])], signal)
+  // Bind to one OS window and process for the entire run. Name matching alone
+  // would also match a replacement window after an app restarts.
+  let pinned: WindowInfo | undefined
+  let last: (ReturnType<typeof summarize> & { includeText: boolean }) | undefined
+  async function current(signal: AbortSignal) {
     signal.throwIfAborted()
-    const next = new Map<string, string>()
-    const text = summarize(data, app, next)
-    refs = next
-    // Snapshot IDs are fresh on every call, even when the controls have not changed.
-    last = { state: text.replace(/^\["@[^"]+:e\d+",/gm, '['), includeText }
-    return { text, observed: true }
+    const matches = windows(await run(['list-windows', '--app', app], signal)).filter(
+      (w) => normalize(w.app_name) === normalize(app),
+    )
+    if (matches.length > 1) throw new Error(errors.AMBIGUOUS_TARGET)
+    const w = matches[0]
+    if (!w) throw new Error('Kein sichtbares, bedienbares Fenster von ' + app + ' gefunden.')
+    if (
+      pinned &&
+      (w.id !== pinned.id || w.pid !== pinned.pid || w.process_instance !== pinned.process_instance)
+    )
+      throw new Error('Das freigegebene Fenster wurde ersetzt. Bitte neuen Auftrag starten.')
+    pinned = w
+    return w
+  }
+  async function foreground(signal: AbortSignal, activate = false) {
+    let w = await current(signal)
+    if (!w.is_focused && activate) {
+      await run(['focus-window', '--window-id', w.id, '--headed'], signal)
+      w = await current(signal)
+    }
+    if (!w.is_focused) throw new Error('Das freigegebene Fenster ist nicht im Vordergrund.')
+    signal.throwIfAborted()
+    return w
+  }
+  async function scan(w: WindowInfo, includeText: boolean, signal: AbortSignal) {
+    const data = await run(
+      ['snapshot', '--window-id', w.id, '--compact', '--include-bounds', ...(includeText ? [] : ['-i'])],
+      signal,
+    )
+    signal.throwIfAborted()
+    return { ...summarize(data, w), includeText }
+  }
+  async function observe(includeText: boolean, signal: AbortSignal) {
+    last = undefined
+    const w = await foreground(signal, !pinned || returningFromApproval?.())
+    last = await scan(w, includeText, signal)
+    return { text: last.text, observed: true }
   }
   function lookup(id: string) {
-    const label = refs.get(id)
-    if (!label) throw new Error('Unbekannter oder veralteter Verweis. Bitte Fenster neu einlesen.')
-    return label
+    const control = last?.refs.get(id)
+    if (!control) throw new Error('Unbekannter oder veralteter Verweis. Bitte Fenster neu einlesen.')
+    return control
   }
+  async function position(id: string, w: WindowInfo, signal: AbortSignal) {
+    const shown = visible.safeParse(await run(['is', id, '--property', 'visible'], signal))
+    if (!shown.success || shown.data.ref !== id) throw new Error('Element nicht sichtbar.')
+    const bounds = liveBounds.safeParse(await run(['get', id, '--property', 'bounds'], signal))
+    if (!bounds.success || bounds.data.ref !== id)
+      throw new Error('Das Element hat keine aktuelle Bildschirmposition.')
+    const b = bounds.data.value
+    const { x, y, width, height } = w.bounds
+    const cx = b.x + b.width / 2,
+      cy = b.y + b.height / 2
+    if (cx < x || cy < y || cx >= x + width || cy >= y + height)
+      throw new Error('Element liegt außerhalb des freigegebenen Fensters.')
+    return b
+  }
+  const done = { text: 'Eingabe gesendet. Ergebnis im neuen Fensterzustand prüfen.' }
   function mutation(write: boolean): Tool {
-    const parse = (args: Args) => (write ? setValue.parse(args) : { ...click.parse(args), value: undefined })
+    function parse(args: Args) {
+      const { ref, text } = write ? typeText.parse(args) : { ...click.parse(args), text: undefined }
+      const { node, label } = lookup(ref)
+      if (!node.bounds || node.states.includes('disabled')) throw new Error('Element nicht bedienbar.')
+      if (
+        write &&
+        !/^(?:text(?:field|area|box|edit)?|edit|entry|search(?:box|field)?|combobox|document|editabletext)$/i.test(
+          node.role.replace(/[-_ ]/g, ''),
+        )
+      )
+        throw new Error('Bitte ein sichtbares Textfeld wählen.')
+      // Explorer's address bar can launch command interpreters.
+      if (text && fileManager.test(normalize(app)) && consoleTarget.test(normalize(text)))
+        throw new Error('Keine Konsolenbefehle in der Dateiverwaltung.')
+      return { ref, text, label, bounds: node.bounds }
+    }
     const field = { ref: { type: 'string', description: 'Exact ref from the latest desktop_snapshot' } }
     return {
-      name: write ? 'desktop_set_value' : 'desktop_click',
-      description: write ? 'Replace the value of an editable control in ' + app : 'Click a control in ' + app,
+      name: write ? 'desktop_type' : 'desktop_click',
+      description: write
+        ? 'Type text into a visible editable field at the caret or over the selection in ' + app
+        : 'Click a visible control in ' + app,
       parameters: write
-        ? parameters({ ...field, value: { type: 'string', maxLength: 4096 } }, ['ref', 'value'])
+        ? parameters({ ...field, text: { type: 'string', minLength: 1, maxLength: 4096 } }, ['ref', 'text'])
         : parameters(field, ['ref']),
       approval(args) {
-        const { ref, value } = parse(args)
-        const label = lookup(ref)
+        const { ref, text, label, bounds } = parse(args)
+        const duplicate = [...last!.refs].some(([id, c]) => id !== ref && c.label === label)
+        const location = duplicate ? ' (x ' + bounds.x + ', y ' + bounds.y + ')' : ''
         return (
-          app + ' · ' + label + (write ? ' durch ' + JSON.stringify(value) + ' ersetzen?' : ' anklicken?')
+          app +
+          ' · ' +
+          label +
+          location +
+          (write ? ' · ' + JSON.stringify(text) + ' eingeben?' : ' anklicken?')
         )
       },
       async run(args, signal) {
-        const { ref, value } = parse(args)
-        lookup(ref)
-        refs.clear()
-        await run(write ? ['set-value', ref, '--stdin'] : ['click', ref], signal, value)
-        return { text: 'Aktion ausgeführt. Ergebnis im neuen Fensterzustand prüfen.' }
+        const { ref, text, bounds } = parse(args)
+        const expected = last!.target
+        last = undefined
+        const w = await foreground(signal, returningFromApproval?.())
+        const live = await position(ref, w, signal)
+        if (
+          JSON.stringify(live) !== JSON.stringify(bounds) ||
+          (await foreground(signal)).title !== expected.title
+        )
+          throw new Error('Element oder Fenster geändert. Bitte neu einlesen.')
+        await run(write ? ['type', ref, '--stdin', '--headed'] : ['click', ref, '--headed'], signal, text)
+        return done
       },
     }
+  }
+  const mac = process.platform === 'darwin'
+  const modifier = mac ? 'cmd+' : 'ctrl+'
+  const trash = mac ? 'cmd+backspace' : 'delete'
+  const keys = [
+    'return',
+    'escape',
+    'tab',
+    'shift+tab',
+    'up',
+    'down',
+    'left',
+    'right',
+    ...['a', 's', 'shift+s', 'n', 'shift+n', 'o'].map((key) => modifier + key),
+    mac ? 'cmd+shift+g' : 'f2',
+  ]
+  const fileManager = mac
+    ? /^finder$/i
+    : process.platform === 'win32'
+      ? /^(?:windows )?(?:file )?explorer$/i
+      : /^(?:files|dateien|nautilus|dolphin|thunar|nemo|caja)$/i
+  if (fileManager.test(normalize(app))) keys.push(trash)
+  const press = z.strictObject({ key: z.enum(keys) })
+  function shortcut(args: Args) {
+    const { key } = press.parse(args)
+    if (!last || last.protectedFocus) throw new Error('Zuerst das aktive Fenster prüfen.')
+    if (key === trash && (!last.selection.length || last.selection.some((s) => !s.trim()) || last.truncated))
+      throw new Error('Auswahl nicht eindeutig erkennbar.')
+    return { key, previous: last }
   }
   const tools: Tool[] = [
     {
@@ -329,6 +512,42 @@ export function desktopTools(target: string, run: Invoke = invoke, guide?: Guide
     mutation(false),
     mutation(true),
     {
+      name: 'desktop_press',
+      description:
+        'Send one listed key or shortcut to the active window in ' +
+        app +
+        '. Check focus and selection before pressing.',
+      parameters: parameters({ key: { type: 'string', enum: keys } }, ['key']),
+      approval(args) {
+        const { key, previous } = shortcut(args)
+        const selection = previous.selection.length ? ' · Auswahl ' + JSON.stringify(previous.selection) : ''
+        return (
+          app +
+          selection +
+          ' · ' +
+          (key === trash
+            ? 'Auswahl mit ' + key + ' löschen? Je nach Laufwerk kann die Löschung endgültig sein.'
+            : key + ' drücken?')
+        )
+      },
+      async run(args, signal) {
+        const { key, previous } = shortcut(args)
+        last = undefined
+        const w = await foreground(signal, returningFromApproval?.())
+        const fresh = await scan(w, previous.includeText, signal)
+        if (
+          fresh.protectedFocus ||
+          (key === trash && fresh.truncated) ||
+          fresh.state !== previous.state ||
+          JSON.stringify(fresh.selection) !== JSON.stringify(previous.selection) ||
+          (await foreground(signal)).title !== previous.target.title
+        )
+          throw new Error('Fenster oder Auswahl geändert. Bitte neu einlesen.')
+        await run(['press', key, '--window-id', w.id, '--headed'], signal)
+        return done
+      },
+    },
+    {
       name: 'desktop_screenshot',
       description:
         'Read one window of ' +
@@ -338,12 +557,11 @@ export function desktopTools(target: string, run: Invoke = invoke, guide?: Guide
       approval: () => 'Ein Fenster von ' + app + ' als Bild an DeepSeek senden?',
       async run(args, signal) {
         empty.parse(args)
-        const result = await run(['screenshot', '--app', app], signal)
-        if (
-          result.format !== 'png' ||
-          typeof result.data !== 'string' ||
-          !result.data.startsWith('iVBORw0KGgo')
-        ) {
+        const w = await foreground(signal, !pinned || returningFromApproval?.())
+        const result = z
+          .object({ format: z.string(), data: z.string() })
+          .parse(await run(['screenshot', '--window-id', w.id], signal))
+        if (result.format !== 'png' || !result.data.startsWith('iVBORw0KGgo')) {
           throw new Error('Kein PNG-Fensterbild verfügbar.')
         }
         return {
@@ -371,15 +589,10 @@ export function desktopTools(target: string, run: Invoke = invoke, guide?: Guide
       async run(args, signal) {
         const { ref: id, label } = point.parse(args)
         lookup(id)
-        const bounds = liveBounds.safeParse(await run(['get', id, '--property', 'bounds'], signal))
-        if (!bounds.success || bounds.data.ref !== id) {
-          throw new Error(
-            'Das Element hat keine aktuelle Bildschirmposition. Bitte beschreibe den Weg im Text.',
-          )
-        }
+        const bounds = await position(id, await foreground(signal), signal)
         signal.throwIfAborted()
         lookup(id)
-        await guide({ ...bounds.data.value, label })
+        await guide({ ...bounds, label })
         return { text: 'Element markiert. Keine Eingabe ausgeführt.', observed: true }
       },
     })
@@ -389,10 +602,16 @@ export function desktopTools(target: string, run: Invoke = invoke, guide?: Guide
 
 // Give every task a separate ref namespace and show the CLI's cursor where supported.
 // The model cannot opt into tracing, swap sessions, or change the selected app.
-export async function beginDesktop(target: string, signal: AbortSignal, run: Invoke = invoke, guide?: Guide) {
+export async function beginDesktop(
+  target: string,
+  signal: AbortSignal,
+  run: Invoke = invoke,
+  guide?: Guide,
+  returningFromApproval?: () => boolean,
+) {
   if (!appName.safeParse(target).success) throw new Error('Ungültiger App-Name.')
   const session = await run(['session', 'start', '--no-trace', '--cursor', '--name', 'Glide'], signal)
-  const id = session.session_id
+  const { session_id: id } = z.object({ session_id: z.unknown() }).parse(session)
   if (typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,120}$/.test(id))
     throw new Error('Desktop-Sitzung ungültig.')
   let ended = false
@@ -404,6 +623,7 @@ export async function beginDesktop(target: string, signal: AbortSignal, run: Inv
         return run([...argv, '--session', id], stop, input)
       },
       guide,
+      returningFromApproval,
     ),
     async close() {
       if (ended) return
@@ -416,22 +636,7 @@ export async function beginDesktop(target: string, signal: AbortSignal, run: Inv
 // These names are for the local picker only. Never include a process list in a model request.
 export async function listTargets(run: Invoke = invoke) {
   try {
-    const data = await run(['list-apps'], AbortSignal.timeout(4000))
-    const { apps } = z
-      .object({
-        apps: z.array(
-          z.object({
-            name: z.string().optional(),
-            presentation: z.string().nullish(),
-            pid: z.number().optional(),
-          }),
-        ),
-      })
-      .parse(data)
-    const visible = apps
-      .filter((item) => item.pid !== process.pid && item.presentation !== 'background')
-      .map((item) => item.name?.trim())
-      .filter((name): name is string => !!name && appName.safeParse(name).success)
+    const visible = windows(await run(['list-windows'], AbortSignal.timeout(4000))).map((w) => w.app_name)
     return [...new Set(visible)].sort((a, b) => a.localeCompare(b)).slice(0, 100)
   } catch {
     return []

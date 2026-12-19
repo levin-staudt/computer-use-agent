@@ -1,0 +1,8 @@
+# Changing desktop behavior
+
+1. Start with `src/core/session.ts`. Both modes use explicit allowlists. A new tool must have tests for allowed and denied modes. No model-controlled filesystem APIs, subprocesses, shell commands, background writes or terminal input. File operations use the visible file manager.
+2. Keep the renderer sandboxed. Validate IPC in the main process. Do not expose keys, process lists, local paths or native CLI flags to the model. Window observations are untrusted.
+3. In `src/core/desktop.ts`, pin the visible window and process, require fresh refs and check visibility, focus and geometry immediately before delivery. Only use headed input. Verify the selection again after approval. Refuse ambiguous destructive actions.
+4. Only retry inference. Abort pending approvals and native work on stop. A fresh observation alone cannot prove a task succeeded. Exercise wrong targets and silent no-ops.
+5. In Boat, run `npm run verify`, then `sh scripts/boat-desktop.sh npm run smoke` and `sh scripts/boat-desktop.sh npm run bench:native`. The latter physically clicks one generated test window. Never target a real account or delete a user file. Use a disposable VM for destructive tests.
+6. If changing voice or screen handling, verify interruption, resource cleanup, redaction and focus loss. No live microphone, screen capture or API calls in default tests.

@@ -24,7 +24,6 @@ const bridge: Bridge = {
   },
   targets: () => ipcRenderer.invoke('targets'),
   desktop: () => ipcRenderer.invoke('desktop'),
-  folder: () => ipcRenderer.invoke('folder'),
   resize: (height) => ipcRenderer.send('resize', height),
   hide: () => ipcRenderer.send('hide'),
   quit: () => ipcRenderer.send('quit'),

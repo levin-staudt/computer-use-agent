@@ -54,20 +54,17 @@ function setup(t: TestContext, responses: (string | ReturnType<typeof call>[] | 
 
 test('DeepSeek Flash executes ordered tools, sending only their results and verified evidence', async (t) => {
   const { options, events, bodies } = setup(t, [
-    [
-      call('create_file', { path: 'example.txt', content: 'TEST' }),
-      call('read_file', { path: 'example.txt' }),
-    ],
+    [call('test_change', { content: 'TEST' }), call('test_observe', {})],
     'Geprüft.',
   ])
   const actions: string[] = []
   options.tools = [
-    tool('create_file', async (args) => {
+    tool('test_change', async (args) => {
       actions.push('create')
       assert.equal(args.content, 'TEST')
       return { text: 'written' }
     }),
-    tool('read_file', async () => {
+    tool('test_observe', async () => {
       actions.push('read')
       return { text: 'TEST', observed: true }
     }),
@@ -86,16 +83,16 @@ test('DeepSeek Flash executes ordered tools, sending only their results and veri
 })
 
 test('rejects unwitnessed success, even with an earlier observed result', async (t) => {
-  const { options } = setup(t, [[call('read_file'), call('create_file')], 'Fertig', 'Fertig'])
+  const { options } = setup(t, [[call('test_observe'), call('test_change')], 'Fertig', 'Fertig'])
   options.tools = [
-    tool('read_file', async () => ({ text: 'ok', observed: true })),
-    tool('create_file', async () => ({ text: 'ok' })),
+    tool('test_observe', async () => ({ text: 'ok', observed: true })),
+    tool('test_change', async () => ({ text: 'ok' })),
   ]
   await assert.rejects(runAgent(options), /bestätigt/)
 })
 
 test('desktop write awaits approval, refreshes the window, discards stale actions in the batch', async (t) => {
-  const { options, bodies } = setup(t, [[call('desktop_click'), call('desktop_set_value')], 'OK'])
+  const { options, bodies } = setup(t, [[call('desktop_click'), call('desktop_type')], 'OK'])
   const actions: string[] = []
   options.approve = async (message) => {
     actions.push(message)
@@ -114,7 +111,7 @@ test('desktop write awaits approval, refreshes the window, discards stale action
       actions.push('read')
       return { text: 'fresh state', observed: true }
     }),
-    tool('desktop_set_value', async () => assert.fail('stale action')),
+    tool('desktop_type', async () => assert.fail('stale action')),
   ]
   assert.equal(await runAgent(options), 'OK')
   assert.deepEqual(actions, ['confirm', 'clicked', 'read'])
@@ -122,8 +119,8 @@ test('desktop write awaits approval, refreshes the window, discards stale action
   assert.match(bodies[1], /Nicht ausgeführt/)
 })
 
-test('a file read cannot confirm an unverified desktop action', async (t) => {
-  const { options } = setup(t, [[call('desktop_click')], [call('list_files')], 'OK', 'OK'])
+test('an unrelated observation cannot confirm an unverified desktop action', async (t) => {
+  const { options } = setup(t, [[call('desktop_click')], [call('test_observe')], 'OK', 'OK'])
   options.approve = async () => true
   options.tools = [
     tool(
@@ -131,7 +128,7 @@ test('a file read cannot confirm an unverified desktop action', async (t) => {
       async () => ({ text: 'clicked' }),
       () => 'confirm',
     ),
-    tool('list_files', async () => ({ text: 'read', observed: true })),
+    tool('test_observe', async () => ({ text: 'read', observed: true })),
   ]
   await assert.rejects(runAgent(options), /bestätigt/)
 })
@@ -217,13 +214,13 @@ test('repeated invalid requests are bounded and cannot fall through to a shell',
 
 test('temporary provider failure retries inference without repeating a write', async (t) => {
   const { options, bodies } = setup(t, [
-    [call('create_file')],
+    [call('test_change')],
     new Response(null, { status: 503 }),
     'Erledigt.',
   ])
   let count = 0
   options.tools = [
-    tool('create_file', async () => {
+    tool('test_change', async () => {
       count++
       return { text: 'stored and verified', observed: true }
     }),
@@ -256,4 +253,33 @@ test('a preloaded window cannot serve as verification of actions not taken', asy
   const { options } = setup(t, ['Fertig.', 'Fertig.'])
   options.initialWindow = 'Current window'
   await assert.rejects(runAgent(options), /bestätigt/)
+})
+
+test('fresh element references alone cannot confirm a click, even after an extra observation', async (t) => {
+  const { options } = setup(t, [[call('desktop_click')], 'Erfolg', [call('desktop_snapshot')], 'Erfolg'])
+  options.initialWindow = 'App\n["@snap01:e1","button","Speichern"]'
+  let id = 1
+  options.tools = [
+    tool('desktop_click', async () => ({ text: 'OK' })),
+    tool('desktop_snapshot', async () => ({
+      text: 'App\n["@snap0' + ++id + ':e1","button","Speichern"]',
+      observed: true,
+    })),
+  ]
+  await assert.rejects(runAgent(options), /bestätigt/)
+})
+
+test('inference telemetry reports real token counts and no prompt, keys or content', async (t) => {
+  const { options } = setup(t, [
+    Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: 'ANTWORT: PRIVAT' } }],
+      usage: { prompt_tokens: 120, completion_tokens: 10, prompt_cache_hit_tokens: 64 },
+    }),
+  ])
+  const samples: unknown[] = []
+  options.onInference = (sample) => samples.push(sample)
+  await runAgent(options)
+  assert.equal(samples.length, 1)
+  assert.deepEqual((samples[0] as { usage: unknown }).usage, { prompt: 120, completion: 10, cached: 64 })
+  assert.doesNotMatch(JSON.stringify(samples), /PRIVAT|synthetic-key|Erledige/)
 })

@@ -1,17 +1,18 @@
 import type { RunMode } from '../shared'
 import type { Tool } from './types'
 
-const readOnly = new Set([
-  'read_pdf',
-  'read_file',
-  'list_files',
-  'desktop_snapshot',
-  'desktop_point',
-  'desktop_wait_for_change',
-  'desktop_screenshot',
-])
+const observation = ['desktop_snapshot', 'desktop_wait_for_change', 'desktop_screenshot']
+const guide = new Set([...observation, 'desktop_point'])
+const drive = new Set([...observation, 'desktop_click', 'desktop_type', 'desktop_press'])
+
 export function permitted(tools: Tool[], mode: RunMode) {
-  return tools.filter((tool) => (mode === 'guide' ? readOnly.has(tool.name) : tool.name !== 'desktop_point'))
+  const allowed = mode === 'guide' ? guide : drive
+  return tools.filter((tool) => allowed.has(tool.name))
+}
+
+type Position = { x: number; y: number }
+export function mouseMoved(last: Position, next: Position) {
+  return Math.hypot(next.x - last.x, next.y - last.y) > 6
 }
 
 // Keep a short record of the user's goals and what actually happened. Never replay
