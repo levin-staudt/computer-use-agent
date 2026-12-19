@@ -260,6 +260,9 @@ export async function runAgent(options: AgentOptions): Promise<string> {
   const errorPrefix = english ? /^(?:ERROR|FEHLER):/i : /^FEHLER:/i
   const answerPrefix = english ? /^(?:ANSWER|ANTWORT):\s*/i : /^ANTWORT:\s*/i
   const computer = registry.has('desktop_windows')
+  // A multi-step task can waste at most one gateway request. Only the turn
+  // immediately after a visible effect can consume its provisional verdict.
+  let overlap: 'waiting' | 'ready' | 'spent' = 'waiting'
   for (let turn = 0; turn < (computer ? 36 : 18); turn++) {
     signal.throwIfAborted()
     emit({ kind: 'plan', text: turn ? 'Ergebnis auswerten' : 'Auftrag verstehen' })
@@ -276,6 +279,15 @@ export async function runAgent(options: AgentOptions): Promise<string> {
         ],
       })
     }
+    let check: { stop: AbortController; result: Promise<boolean> } | undefined
+    if (overlap === 'ready' && options.review && !options.guide && verified && !pendingDesktop) {
+      overlap = 'spent'
+      const stop = new AbortController()
+      // Evidence cannot change until the next tool call, which discards this check.
+      const stopSignal = AbortSignal.any([signal, stop.signal])
+      const result = options.review('complete', evidence.join('\n---\n'), stopSignal)
+      check = { stop, result: result.catch(() => false) }
+    }
     // Start window commands and independently reviewed AX clicks during generation.
     // Never dispatch edits from partial arguments or retry an already started effect.
     const earlyStop = new AbortController()
@@ -283,6 +295,8 @@ export async function runAgent(options: AgentOptions): Promise<string> {
     let response: Awaited<ReturnType<typeof complete>>
     try {
       response = await complete(options, messages, (call) => {
+        check?.stop.abort()
+        check = undefined
         const tool = registry.get(call.function.name)
         if (
           early ||
@@ -321,13 +335,15 @@ export async function runAgent(options: AgentOptions): Promise<string> {
         }
         return true
       })
+      signal.throwIfAborted()
     } catch (error) {
+      check?.stop.abort()
       earlyStop.abort()
       await early?.result
       throw error
     }
-    signal.throwIfAborted()
     const requests = response.tool_calls ?? []
+    if (requests.length) check?.stop.abort()
     // Thinking with tools requires replay on every turn, including verification prompts.
     // Keep this opaque field only in the transient API messages for this run.
     const reasoning =
@@ -336,16 +352,20 @@ export async function runAgent(options: AgentOptions): Promise<string> {
         : undefined
     if (!requests.length) {
       const answer = redact(response.content?.trim() ?? '')
-      if (errorPrefix.test(answer))
+      if (errorPrefix.test(answer)) {
+        check?.stop.abort()
         throw new Error(answer.replace(errorPrefix, '').trim() || 'Aufgabe nicht abgeschlossen.')
+      }
       const result = answer.replace(answerPrefix, '')
       let confirmed = verified && !pendingDesktop && unchangedSince === undefined
       if (confirmed && result && options.review && !options.guide) {
         emit({ kind: 'plan', text: 'Ergebnis unabhängig prüfen' })
-        confirmed = evidence.length > 0 && (await options.review('complete', evidence.join('\n---\n')))
+        confirmed =
+          evidence.length > 0 && (await (check?.result ?? options.review('complete', evidence.join('\n---\n'))))
         signal.throwIfAborted()
         if (!confirmed) emit({ kind: 'warning', text: 'Ergebnis nicht ausreichend belegt.' })
       }
+      if (!result) check?.stop.abort()
       if (result && (confirmed || (!calls && answerPrefix.test(answer)))) return result
       if (prompted) throw new Error('Das Ergebnis konnte nicht bestätigt werden.')
       prompted = true
@@ -455,6 +475,7 @@ export async function runAgent(options: AgentOptions): Promise<string> {
             verified = state.observed === true
             pendingDesktop = !verified
             if (verified) observe(state.text)
+            if (overlap === 'waiting' && verified && unchangedSince === undefined) overlap = 'ready'
             if (unchangedSince !== undefined)
               text += '\nKeine sichtbare Änderung. Prüfe das Ziel erneut, bevor du Erfolg meldest.'
           }

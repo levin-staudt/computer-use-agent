@@ -96,11 +96,11 @@ export async function assessAction(
   }
 }
 
-export type Review = (kind: 'action' | 'complete', evidence: string) => Promise<boolean>
+export type Review = (kind: 'action' | 'complete', evidence: string, stop?: AbortSignal) => Promise<boolean>
 
 // No reasoning or planner claim is sent. Evaluate only the goal and bounded UI evidence.
 export function reviewer(key: string, task: string, signal: AbortSignal): Review {
-  return async (kind, evidence) => {
+  return async (kind, evidence, stop) => {
     signal.throwIfAborted()
     if (!key.trim() || !evidence.trim() || sensitive.test(task) || task.includes(key)) return false
     if (kind === 'action' && (sensitive.test(evidence) || evidence.includes(key))) return false
@@ -119,7 +119,7 @@ export function reviewer(key: string, task: string, signal: AbortSignal): Review
         method: 'POST',
         redirect: 'error',
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(4500), ...(stop ? [stop] : [])]),
         body: JSON.stringify({
           model: DECISION_MODEL,
           input: JSON.stringify({ task, state }),

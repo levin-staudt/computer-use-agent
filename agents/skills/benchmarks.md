@@ -34,6 +34,17 @@ boat exec "$id" --cwd computer-use-agent 'npm run --silent bench:compare -- benc
 boat files get "$id" /home/user/computer-use-agent/bench-results/NAME.json bench-results/NAME.json
 ```
 
+### After resuming a Boat desktop
+
+If both versions time out listing accessible windows while X11 still responds, inspect the user accessibility bus in the isolated VM. An X disconnect in the AT-SPI registry log can indicate a stale session. With other desktop tests stopped, use the following recovery on that VM, then run one untimed native trial before collecting a new series.
+
+```sh
+sh scripts/boat-desktop.sh systemctl --user status at-spi-dbus-bus.service
+sh scripts/boat-desktop.sh systemctl --user import-environment DISPLAY
+sh scripts/boat-desktop.sh systemctl --user restart at-spi-dbus-bus.service
+sh scripts/boat-desktop.sh npm run bench:native -- --computer --iterations 1
+```
+
 ## Decide
 
 - Measure baseline, identify a bottleneck, make one change, rerun with the same options on the same VM. Look at individual scenarios as well as overall medians. Keep raw reports in ignored `bench-results/`.
